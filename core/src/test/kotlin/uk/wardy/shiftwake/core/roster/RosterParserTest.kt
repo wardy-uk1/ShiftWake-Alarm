@@ -90,8 +90,31 @@ class RosterParserTest {
         assertEquals(emptyList(), parse("Page 1/2", "Early Turn Roster"))
         assertEquals(emptyList(), parse("Roster w/c 14/12/2026", "E = Early, L = Late, N = Night, RD = Rest Day"))
         assertEquals(emptyList(), parse("Printed 18/12/2026 09:41"))
-        assertEquals(emptyList(), parse("Printed 18/12/2026 09:41", "Late"))
+        assertEquals(emptyList(), parse("Printed 18/12/2026 09:41", "Late turn notes"))
         assertEquals(emptyList(), parse("Sat 19 Dec", "E = Early, L = Late"))
+    }
+
+    @Test
+    fun dateLineWithWordsThenRange() {
+        val c = parse("Sat 19 Dec Shift", "05:00-13:00").single()
+        assertEquals(1L, c.shiftTypeId)
+        assertEquals(Confidence.HIGH, c.confidence)
+    }
+
+    @Test
+    fun dateLineWithWordsThenLabel() {
+        assertEquals(OverrideKind.OFF, parse("Mon 21 Dec Rest Day", "RD").single().kind)
+        assertEquals(OverrideKind.OFF, parse("Mon 21 Dec Day", "RD").single().kind)
+    }
+
+    @Test
+    fun restDayAlias() {
+        assertEquals(OverrideKind.OFF, parse("Tue 22 Dec Rest Day").single().kind)
+    }
+
+    @Test
+    fun pendingDayClosesAfterOneLine() {
+        assertEquals(emptyList(), parse("Sat 19 Dec Shift", "Roster notes", "05:00-13:00"))
     }
 
     @Test

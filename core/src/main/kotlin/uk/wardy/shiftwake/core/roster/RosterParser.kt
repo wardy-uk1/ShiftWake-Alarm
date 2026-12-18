@@ -14,14 +14,14 @@ class RosterParser(private val types: List<ShiftType>, private val today: LocalD
 
     private class Outcome(val kind: OverrideKind, val typeId: Long?, val start: LocalTime?, val end: LocalTime?, val confidence: Confidence)
 
-    private class Pending(val date: LocalDate, var raw: String, var outcome: Outcome?)
+    private class Pending(val date: LocalDate, var raw: String, var outcome: Outcome?, val nextLineOnly: Boolean)
 
     private val labels: List<Label> = buildList {
         for (t in types.filter { it.isWorking }) {
             add(Label(word(t.name), OverrideKind.SWAP, t.id))
             add(Label(word(t.shortCode, ignoreCase = false), OverrideKind.SWAP, t.id))
         }
-        for (w in listOf("Off", "RD")) add(Label(word(w), OverrideKind.OFF, null))
+        for (w in listOf("Off", "RD", "Rest Day")) add(Label(word(w), OverrideKind.OFF, null))
         for (w in listOf("AL", "Leave")) add(Label(word(w), OverrideKind.LEAVE, null))
         add(Label(word("Sick"), OverrideKind.SICK, null))
     }
@@ -34,15 +34,18 @@ class RosterParser(private val types: List<ShiftType>, private val today: LocalD
             if (found != null) {
                 val date = found.date
                 val outcome = if (date == null) null else outcomeOf(found.rest)
-                // A date followed by other words and no label or range is noise (page numbers, print dates).
-                current = if (date == null || (outcome == null && hasWords(found.rest))) null
-                else Pending(date, line.text.trim(), outcome).also { days.add(it) }
+                // A date followed by other words and no label or range may be noise (page numbers, print
+                // dates), so only the immediately next line can complete it.
+                current = if (date == null) null
+                else Pending(date, line.text.trim(), outcome, outcome == null && hasWords(found.rest))
+                    .also { days.add(it) }
             } else if (current != null && current.outcome == null) {
                 val outcome = outcomeOf(line.text, strict = true)
                 if (outcome != null) {
                     current.outcome = outcome
                     current.raw = current.raw + " " + line.text.trim()
                 }
+                if (current.nextLineOnly) current = null
             }
         }
         return days.mapNotNull { d -> d.outcome?.let { toCandidate(d.date, it, d.raw) } }
