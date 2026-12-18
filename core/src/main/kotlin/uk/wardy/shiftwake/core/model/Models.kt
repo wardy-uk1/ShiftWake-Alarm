@@ -1,0 +1,54 @@
+package uk.wardy.shiftwake.core.model
+
+import java.time.LocalDate
+import java.time.LocalTime
+
+data class ShiftType(
+    val id: Long,
+    val name: String,
+    val shortCode: String,
+    val colorArgb: Int,
+    val start: LocalTime,
+    val end: LocalTime,
+    val alarmOffsetMinutes: Int,
+    val ringtoneUri: String?,
+    val vibrate: Boolean,
+    val snoozeMinutes: Int,
+    val maxSnoozes: Int,
+    val isWorking: Boolean,
+)
+
+/** A repeating pattern of [ShiftType] ids; day 0 of the pattern is [anchorDate]. Off is a ShiftType. */
+data class Cycle(val anchorDate: LocalDate, val pattern: List<Long>)
+
+enum class OverrideKind { SWAP, OVERTIME, LEAVE, SICK, OFF }
+
+enum class Source { MANUAL, IMPORT }
+
+data class DayOverride(
+    val date: LocalDate,
+    val kind: OverrideKind,
+    val shiftTypeId: Long?,
+    val customStart: LocalTime?,
+    val customEnd: LocalTime?,
+    val note: String?,
+    val source: Source,
+)
+
+/** A shift belongs to the [date] it starts on. */
+data class ResolvedShift(
+    val date: LocalDate,
+    val type: ShiftType,
+    val start: LocalTime,
+    val end: LocalTime,
+    val isOvertime: Boolean,
+)
+
+data class ResolvedDay(
+    val date: LocalDate,
+    val shifts: List<ResolvedShift>,
+    /** LEAVE, SICK or OFF when that override replaced the day; null otherwise (including SWAP and OVERTIME). */
+    val status: OverrideKind?,
+    val fromOverride: Boolean,
+    val alarmSkipped: Boolean,
+)

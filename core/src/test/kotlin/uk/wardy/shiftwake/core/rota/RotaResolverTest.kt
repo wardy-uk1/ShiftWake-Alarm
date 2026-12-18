@@ -1,0 +1,149 @@
+package uk.wardy.shiftwake.core.rota
+
+import uk.wardy.shiftwake.core.model.Cycle
+import uk.wardy.shiftwake.core.model.DayOverride
+import uk.wardy.shiftwake.core.model.OverrideKind
+import uk.wardy.shiftwake.core.model.ShiftType
+import uk.wardy.shiftwake.core.model.Source
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class RotaResolverTest {
+
+    private fun type(id: Long, name: String, code: String, start: String, end: String, working: Boolean = true) =
+        ShiftType(
+            id = id, name = name, shortCode = code, colorArgb = 0xFF000000.toInt(),
+            start = LocalTime.parse(start), end = LocalTime.parse(end),
+            alarmOffsetMinutes = 90, ringtoneUri = null, vibrate = true,
+            snoozeMinutes = 5, maxSnoozes = 3, isWorking = working,
+        )
+
+    private val early = type(1, "Early", "E", "06:00", "14:00")
+    private val late = type(2, "Late", "L", "14:00", "22:00")
+    private val night = type(3, "Night", "N", "22:00", "06:00")
+    private val off = type(4, "Off", "O", "00:00", "00:00", working = false)
+    private val types = listOf(early, late, night, off).associateBy { it.id }
+
+    private val anchor = LocalDate.of(2026, 12, 1)
+    private val cycle = Cycle(anchor, listOf(1, 1, 2, 2, 3, 3, 4, 4))
+
+    private fun override(
+        date: LocalDate,
+        kind: OverrideKind,
+        typeId: Long? = null,
+        customStart: LocalTime? = null,
+        customEnd: LocalTime? = null,
+    ) = DayOverride(date, kind, typeId, customStart, customEnd, note = null, source = Source.MANUAL)
+
+    private fun resolver(
+        overrides: List<DayOverride> = emptyList(),
+        skips: Set<LocalDate> = emptySet(),
+        cycle: Cycle? = this.cycle,
+    ) = RotaResolver(types, cycle, overrides.groupBy { it.date }, skips)
+
+    private fun codes(day: uk.wardy.shiftwake.core.model.ResolvedDay) = day.shifts.map { it.type.shortCode }
+
+    @Test
+    fun cycleSlotFromAnchor() {
+        val r = resolver()
+        assertEquals(listOf("E"), codes(r.resolveDay(LocalDate.of(2026, 12, 1))))
+        assertEquals(listOf("N"), codes(r.resolveDay(LocalDate.of(2026, 12, 5))))
+        assertEquals(listOf("E"), codes(r.resolveDay(LocalDate.of(2026, 12, 9))))
+        assertFalse(r.resolveDay(LocalDate.of(2026, 12, 1)).fromOverride)
+        assertNull(r.resolveDay(LocalDate.of(2026, 12, 1)).status)
+    }
+
+    @Test
+    fun dateBeforeAnchorUsesFloorMod() {
+        // 2026-11-30 is one day before the anchor: index 7, which is Off.
+        val day = resolver().resolveDay(LocalDate.of(2026, 11, 30))
+        assertTrue(day.shifts.isEmpty())
+    }
+
+    @Test
+    fun swapReplacesCycleShift() {
+        val d = LocalDate.of(2026, 12, 1)
+        val day = resolver(listOf(override(d, OverrideKind.SWAP, 2))).resolveDay(d)
+        assertEquals(listOf("L"), codes(day))
+        assertTrue(day.fromOverride)
+    }
+
+    @Test
+    fun overtimeAddsShift() {
+        val d = LocalDate.of(2026, 12, 1)
+        val day = resolver(listOf(override(d, OverrideKind.OVERTIME, 2))).resolveDay(d)
+        assertEquals(listOf("E", "L"), codes(day))
+        assertEquals(listOf(false, true), day.shifts.map { it.isOvertime })
+        assertNull(day.status)
+        assertTrue(day.fromOverride)
+    }
+
+    @Test
+    fun overtimeOnOffDay() {
+        val d = LocalDate.of(2026, 12, 7)
+        val day = resolver(listOf(override(d, OverrideKind.OVERTIME, 1))).resolveDay(d)
+        assertEquals(listOf("E"), codes(day))
+        assertTrue(day.shifts.single().isOvertime)
+    }
+
+    @Test
+    fun leaveClearsWorkingShifts() {
+        val d = LocalDate.of(2026, 12, 1)
+        val day = resolver(listOf(override(d, OverrideKind.LEAVE))).resolveDay(d)
+        assertTrue(day.shifts.isEmpty())
+        assertEquals(OverrideKind.LEAVE, day.status)
+        assertTrue(day.fromOverride)
+    }
+
+    @Test
+    fun sickAndOffAlsoReplace() {
+        val d = LocalDate.of(2026, 12, 1)
+        for (kind in listOf(OverrideKind.SICK, OverrideKind.OFF)) {
+            val day = resolver(listOf(override(d, kind))).resolveDay(d)
+            assertTrue(day.shifts.isEmpty())
+            assertEquals(kind, day.status)
+        }
+    }
+
+    @Test
+    fun customTimesOverrideTypeTimes() {
+        val d = LocalDate.of(2026, 12, 1)
+        val ov = override(d, OverrideKind.SWAP, 2, LocalTime.of(6, 0), LocalTime.of(12, 0))
+        val shift = resolver(listOf(ov)).resolveDay(d).shifts.single()
+        assertEquals(LocalTime.of(6, 0), shift.start)
+        assertEquals(LocalTime.of(12, 0), shift.end)
+    }
+
+    @Test
+    fun swapAndOvertimeOnSameDay() {
+        val d = LocalDate.of(2026, 12, 1)
+        val day = resolver(
+            listOf(override(d, OverrideKind.SWAP, 3), override(d, OverrideKind.OVERTIME, 2)),
+        ).resolveDay(d)
+        assertEquals(listOf("N", "L"), codes(day))
+        assertEquals(listOf(false, true), day.shifts.map { it.isOvertime })
+        assertNull(day.status)
+    }
+
+    @Test
+    fun skipMarksDay() {
+        val d = LocalDate.of(2026, 12, 1)
+        val day = resolver(skips = setOf(d)).resolveDay(d)
+        assertTrue(day.alarmSkipped)
+        assertEquals(listOf("E"), codes(day))
+        assertFalse(resolver().resolveDay(d).alarmSkipped)
+    }
+
+    @Test
+    fun noCycleNoOverride() {
+        val day = resolver(cycle = null).resolveDay(LocalDate.of(2026, 12, 1))
+        assertTrue(day.shifts.isEmpty())
+        assertNull(day.status)
+        assertFalse(day.fromOverride)
+    }
+}
