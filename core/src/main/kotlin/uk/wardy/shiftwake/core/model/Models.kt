@@ -16,7 +16,19 @@ data class ShiftType(
     val snoozeMinutes: Int,
     val maxSnoozes: Int,
     val isWorking: Boolean,
-)
+) {
+    companion object {
+        /** The app accent colour (amber, 0xFFFFB300) as an ARGB int. */
+        const val ACCENT_ARGB: Int = 0xFFFFB300.toInt()
+
+        /** Synthetic type for an override with custom times and no shift type. */
+        fun custom(start: LocalTime, end: LocalTime) = ShiftType(
+            id = -1, name = "Custom", shortCode = "C", colorArgb = ACCENT_ARGB,
+            start = start, end = end, alarmOffsetMinutes = 60, ringtoneUri = null,
+            vibrate = true, snoozeMinutes = 9, maxSnoozes = 3, isWorking = true,
+        )
+    }
+}
 
 /** A repeating pattern of [ShiftType] ids; day 0 of the pattern is [anchorDate]. Off is a ShiftType. */
 data class Cycle(val anchorDate: LocalDate, val pattern: List<Long>)

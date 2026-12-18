@@ -28,12 +28,12 @@ class RotaResolver(
 
         when (replacing?.kind) {
             null -> cycleType(date)?.let { shifts += shift(date, it, null, isOvertime = false) }
-            OverrideKind.SWAP -> replacing.shiftTypeId?.let { types[it] }
+            OverrideKind.SWAP -> typeFor(replacing)
                 ?.let { shifts += shift(date, it, replacing, isOvertime = false) }
             else -> Unit // LEAVE, SICK, OFF: no shift
         }
         dayOverrides.filter { it.kind == OverrideKind.OVERTIME }.forEach { ot ->
-            ot.shiftTypeId?.let { types[it] }?.let { shifts += shift(date, it, ot, isOvertime = true) }
+            typeFor(ot)?.let { shifts += shift(date, it, ot, isOvertime = true) }
         }
 
         val status = replacing?.kind?.takeIf { it != OverrideKind.SWAP }
@@ -44,6 +44,14 @@ class RotaResolver(
             fromOverride = dayOverrides.isNotEmpty(),
             alarmSkipped = date in skips,
         )
+    }
+
+    /** The override's type, or a synthetic Custom type when only custom times are given. */
+    private fun typeFor(o: DayOverride): ShiftType? {
+        o.shiftTypeId?.let { return types[it] }
+        val start = o.customStart ?: return null
+        val end = o.customEnd ?: return null
+        return ShiftType.custom(start, end)
     }
 
     private fun cycleType(date: LocalDate): ShiftType? {

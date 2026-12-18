@@ -146,4 +146,34 @@ class RotaResolverTest {
         assertNull(day.status)
         assertFalse(day.fromOverride)
     }
+
+    @Test
+    fun customSwapWithoutType() {
+        val d = LocalDate.of(2026, 12, 1)
+        val ov = override(d, OverrideKind.SWAP, null, LocalTime.of(7, 0), LocalTime.of(15, 0))
+        val shift = resolver(listOf(ov)).resolveDay(d).shifts.single()
+        assertEquals(ShiftType.custom(LocalTime.of(7, 0), LocalTime.of(15, 0)), shift.type)
+        assertEquals(-1L, shift.type.id)
+        assertEquals("C", shift.type.shortCode)
+        assertEquals(60, shift.type.alarmOffsetMinutes)
+        assertEquals(LocalTime.of(7, 0), shift.start)
+        assertEquals(LocalTime.of(15, 0), shift.end)
+        assertFalse(shift.isOvertime)
+    }
+
+    @Test
+    fun customOvertimeWithoutType() {
+        val d = LocalDate.of(2026, 12, 7)
+        val ov = override(d, OverrideKind.OVERTIME, null, LocalTime.of(18, 0), LocalTime.of(22, 0))
+        val shift = resolver(listOf(ov)).resolveDay(d).shifts.single()
+        assertEquals("Custom", shift.type.name)
+        assertTrue(shift.isOvertime)
+        assertEquals(LocalTime.of(18, 0), shift.start)
+    }
+
+    @Test
+    fun nullTypeWithoutCustomTimesYieldsNoShift() {
+        val d = LocalDate.of(2026, 12, 7)
+        assertTrue(resolver(listOf(override(d, OverrideKind.OVERTIME))).resolveDay(d).shifts.isEmpty())
+    }
 }
