@@ -86,6 +86,25 @@ class RosterParserTest {
     }
 
     @Test
+    fun noiseLinesDoNotBecomeCandidates() {
+        assertEquals(emptyList(), parse("Page 1/2", "Early Turn Roster"))
+        assertEquals(emptyList(), parse("Roster w/c 14/12/2026", "E = Early, L = Late, N = Night, RD = Rest Day"))
+        assertEquals(emptyList(), parse("Printed 18/12/2026 09:41"))
+        assertEquals(emptyList(), parse("Printed 18/12/2026 09:41", "Late"))
+        assertEquals(emptyList(), parse("Sat 19 Dec", "E = Early, L = Late"))
+    }
+
+    @Test
+    fun shortCodesAreCaseSensitiveAndIgnoreSlashes() {
+        assertEquals(emptyList(), parse("Mon 14/12 N/A"))
+        assertEquals(emptyList(), parse("Mon 14/12", "n/a"))
+        assertEquals(emptyList(), parse("Mon 14/12", "N/A"))
+        assertEquals(emptyList(), parse("Mon 14/12 E/L"))
+        assertEquals(emptyList(), parse("Mon 14/12 n"))
+        assertEquals(3L, parse("Mon 14/12 N").single().shiftTypeId)
+    }
+
+    @Test
     fun nightRangeAcrossMidnight() {
         val c = parse("25/12 2100-0500").single()
         assertEquals(3L, c.shiftTypeId)

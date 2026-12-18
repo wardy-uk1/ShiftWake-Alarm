@@ -19,7 +19,7 @@ class RosterParser(private val types: List<ShiftType>, private val today: LocalD
     private val labels: List<Label> = buildList {
         for (t in types.filter { it.isWorking }) {
             add(Label(word(t.name), OverrideKind.SWAP, t.id))
-            add(Label(word(t.shortCode), OverrideKind.SWAP, t.id))
+            add(Label(word(t.shortCode, ignoreCase = false), OverrideKind.SWAP, t.id))
         }
         for (w in listOf("Off", "RD")) add(Label(word(w), OverrideKind.OFF, null))
         for (w in listOf("AL", "Leave")) add(Label(word(w), OverrideKind.LEAVE, null))
@@ -33,9 +33,12 @@ class RosterParser(private val types: List<ShiftType>, private val today: LocalD
             val found = findDate(line.text)
             if (found != null) {
                 val date = found.date
-                current = if (date == null) null else Pending(date, line.text.trim(), outcomeOf(found.rest)).also { days.add(it) }
+                val outcome = if (date == null) null else outcomeOf(found.rest)
+                // A date followed by other words and no label or range is noise (page numbers, print dates).
+                current = if (date == null || (outcome == null && hasWords(found.rest))) null
+                else Pending(date, line.text.trim(), outcome).also { days.add(it) }
             } else if (current != null && current.outcome == null) {
-                val outcome = outcomeOf(line.text)
+                val outcome = outcomeOf(line.text, strict = true)
                 if (outcome != null) {
                     current.outcome = outcome
                     current.raw = current.raw + " " + line.text.trim()
@@ -48,7 +51,7 @@ class RosterParser(private val types: List<ShiftType>, private val today: LocalD
     fun parseRows(rows: List<List<String>>, map: ColumnMap): List<Candidate> = rows.mapNotNull { row ->
         fun cell(i: Int?) = if (i == null) null else row.getOrNull(i)?.trim()?.takeIf { it.isNotEmpty() }
         val date = cell(map.date)?.let { findDate(it)?.date } ?: return@mapNotNull null
-        val label = cell(map.label)?.let { matchLabel(it) }
+        val label = cell(map.label)?.let { matchLabel(it)?.second }
         val outcome = if (label != null) {
             labelOutcome(label)
         } else {
@@ -62,19 +65,29 @@ class RosterParser(private val types: List<ShiftType>, private val today: LocalD
     private fun toCandidate(date: LocalDate, o: Outcome, raw: String) =
         Candidate(date, o.kind, o.typeId, o.start, o.end, o.confidence, raw)
 
-    /** Label wins over a time range; no label and no range gives null. */
-    private fun outcomeOf(text: String): Outcome? {
+    private fun hasWords(text: String) = text.replace(WEEKDAY, "").any { it.isLetter() }
+
+    /**
+     * Label wins over a time range; no label and no range gives null. When [strict], the line must be
+     * essentially just the label or range (no other letters), as for a continuation line.
+     */
+    private fun outcomeOf(text: String, strict: Boolean = false): Outcome? {
         val range = RANGE.find(text)
         val rest = if (range == null) text else text.removeRange(range.range)
-        matchLabel(rest)?.let { return labelOutcome(it) }
+        val label = matchLabel(rest)
+        if (strict) {
+            val left = if (label == null) rest else rest.removeRange(label.first)
+            if (left.any { it.isLetter() }) return null
+        }
+        label?.let { return labelOutcome(it.second) }
         if (range == null) return null
         val s = toTime(range.groupValues[1], range.groupValues[2])
         val e = toTime(range.groupValues[3], range.groupValues[4])
         return if (s != null && e != null) rangeOutcome(s, e) else null
     }
 
-    private fun matchLabel(text: String): Label? =
-        labels.mapNotNull { l -> l.regex.find(text)?.let { it.range.first to l } }.minByOrNull { it.first }?.second
+    private fun matchLabel(text: String): Pair<IntRange, Label>? =
+        labels.mapNotNull { l -> l.regex.find(text)?.let { it.range to l } }.minByOrNull { it.first.first }
 
     private fun labelOutcome(l: Label) = Outcome(l.kind, l.typeId, null, null, Confidence.HIGH)
 
@@ -135,7 +148,13 @@ class RosterParser(private val types: List<ShiftType>, private val today: LocalD
     private companion object {
         val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
-        fun word(w: String) = Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(w) + "(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
+        /** Whole word, not touching letters, digits or a slash (so "N/A" and "E/L" never match N or E). */
+        fun word(w: String, ignoreCase: Boolean = true) = Regex(
+            "(?<![\\p{L}\\p{N}/])" + Regex.escape(w) + "(?![\\p{L}\\p{N}/])",
+            if (ignoreCase) setOf(RegexOption.IGNORE_CASE) else emptySet(),
+        )
+
+        val WEEKDAY = Regex("\\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\\b", RegexOption.IGNORE_CASE)
 
         val NUMERIC_DATE = Regex("(?<![\\d/])(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?(?![\\d/:])")
         val NAMED_DATE = Regex(
