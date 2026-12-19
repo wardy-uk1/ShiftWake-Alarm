@@ -54,7 +54,7 @@ class MonthSummaryTest {
         assertEquals(d(1), day.date)
         assertEquals("E", day.shiftCode)
         assertEquals(465L, day.paidMinutes)
-        assertEquals(mapOf("E" to 1), s.counts)
+        assertEquals(mapOf("E" to 1), s.shiftCounts)
     }
 
     @Test
@@ -116,7 +116,9 @@ class MonthSummaryTest {
         assertEquals(930L, s.normalMinutes) // 1 Dec and 3 Dec only
         assertEquals(0L, s.overtimeMinutes) // the overtime on the holiday is excluded too
         assertEquals(listOf(d(1), d(3)), s.days.map { it.date })
-        assertEquals(mapOf("E" to 2, "Holiday" to 1, "AL" to 1), s.counts)
+        assertEquals(mapOf("E" to 2), s.shiftCounts)
+        assertEquals(1, s.holidayDays)
+        assertEquals(1, s.leaveDays)
     }
 
     @Test
@@ -145,7 +147,7 @@ class MonthSummaryTest {
     fun customTimeShiftUsesCustomBreak30() {
         val s = monthSummary(resolver(listOf(overtime(d(5), null, LocalTime.of(8, 0), LocalTime.of(12, 0)))), dec, rate, zone)
         assertEquals(210L, s.overtimeMinutes) // 4 h - 30 min
-        assertEquals(mapOf("C" to 1), s.counts)
+        assertEquals(mapOf("+C" to 1), s.shiftCounts)
     }
 
     @Test

@@ -34,8 +34,8 @@ data class DayPay(
 )
 
 /**
- * Totals for one calendar month. [counts] is by shift short code, plus "Holiday" (days inside a holiday),
- * "AL" (leave days) and "S" (sick days).
+ * Totals for one calendar month. [shiftCounts] is worked shifts by short code ("+code" for overtime shifts);
+ * [holidayDays] are days inside a holiday, [leaveDays] and [sickDays] are LEAVE and SICK days.
  */
 data class MonthSummary(
     val month: YearMonth,
@@ -45,7 +45,10 @@ data class MonthSummary(
     val normalPayPence: Long?,
     val overtimePayPence: Long?,
     val totalPayPence: Long?,
-    val counts: Map<String, Int>,
+    val shiftCounts: Map<String, Int>,
+    val holidayDays: Int,
+    val leaveDays: Int,
+    val sickDays: Int,
 )
 
 private val MINUTES_PER_HOUR = BigDecimal(60)
@@ -90,17 +93,20 @@ fun monthSummary(resolver: RotaResolver, month: YearMonth, settings: PaySettings
     val worked = mutableListOf<Worked>()
     val counts = linkedMapOf<String, Int>()
     fun count(key: String) { counts[key] = (counts[key] ?: 0) + 1 }
+    var holidayDays = 0
+    var leaveDays = 0
+    var sickDays = 0
     val rate = settings.hourlyRatePence
 
     for (dayOfMonth in 1..month.lengthOfMonth()) {
         val resolved = resolver.resolveDay(month.atDay(dayOfMonth))
         if (resolved.holiday != null) {
-            count("Holiday")
+            holidayDays++
             continue
         }
         when (resolved.status) {
-            OverrideKind.LEAVE -> count("AL")
-            OverrideKind.SICK -> count("S")
+            OverrideKind.LEAVE -> leaveDays++
+            OverrideKind.SICK -> sickDays++
             else -> Unit
         }
         for (shift in resolved.shifts) {
@@ -109,7 +115,7 @@ fun monthSummary(resolver: RotaResolver, month: YearMonth, settings: PaySettings
             val endAt = ZonedDateTime.of(endDate, shift.end, zone)
             val paid = (Duration.between(startAt, endAt).toMinutes() - shift.type.unpaidBreakMinutes).coerceAtLeast(0)
             worked += Worked(shift.date, shift.type.shortCode, paid, shift.isOvertime)
-            count(shift.type.shortCode)
+            count(if (shift.isOvertime) "+${shift.type.shortCode}" else shift.type.shortCode)
         }
     }
 
@@ -136,6 +142,6 @@ fun monthSummary(resolver: RotaResolver, month: YearMonth, settings: PaySettings
     return MonthSummary(
         month, days, normalMinutes, overtimeMinutes, normalPay, overtimePay,
         if (normalPay != null && overtimePay != null) normalPay + overtimePay else null,
-        counts,
+        counts, holidayDays, leaveDays, sickDays,
     )
 }

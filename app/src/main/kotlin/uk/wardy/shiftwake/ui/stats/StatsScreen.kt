@@ -32,7 +32,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -54,6 +58,7 @@ fun StatsScreen(vm: StatsViewModel, onBack: () -> Unit, onSettings: () -> Unit) 
     val years by vm.years.collectAsState()
     val stats by vm.stats.collectAsState()
     val colors by vm.colors.collectAsState()
+    val names by vm.names.collectAsState()
     val expanded = windowWidthClass() == WindowWidthSizeClass.Expanded
 
     Column(Modifier.fillMaxSize().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)) {
@@ -69,33 +74,47 @@ fun StatsScreen(vm: StatsViewModel, onBack: () -> Unit, onSettings: () -> Unit) 
             ) {
                 Text("Stats", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(
-                        onClick = vm::prevYear,
-                        enabled = year > years.first,
-                        modifier = Modifier.semantics { contentDescription = "Previous year" },
-                    ) { Text("‹") }
+                    YearButton("‹", "Previous year", year > years.first, vm::prevYear)
                     Text(
                         year.toString(),
                         modifier = Modifier.weight(1f).semantics { heading() },
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.titleLarge,
                     )
-                    TextButton(
-                        onClick = vm::nextYear,
-                        enabled = year < years.last,
-                        modifier = Modifier.semantics { contentDescription = "Next year" },
-                    ) { Text("›") }
+                    YearButton("›", "Next year", year < years.last, vm::nextYear)
                 }
-                stats?.let { s -> StatsCards(s, colors, expanded, onSettings) }
+                stats?.let { s -> StatsCards(s, colors, names, expanded, onSettings) }
             }
         }
     }
 }
 
 @Composable
-private fun StatsCards(s: YearStats, colors: Map<String, Int>, expanded: Boolean, onSettings: () -> Unit) {
+private fun YearButton(label: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.clearAndSetSemantics {
+            contentDescription = description
+            role = Role.Button
+            if (!enabled) disabled()
+            onClick { onClick(); true }
+        },
+    ) { Text(label) }
+}
+
+/** "Early: 13 shifts" or "Overtime Late: 1 shift". */
+private fun chipDescription(code: String, count: Int, names: Map<String, String>): String {
+    val overtime = code.startsWith("+")
+    val base = code.removePrefix("+")
+    val name = names[base] ?: base
+    return "${if (overtime) "Overtime " else ""}$name: $count ${if (count == 1) "shift" else "shifts"}"
+}
+
+@Composable
+private fun StatsCards(s: YearStats, colors: Map<String, Int>, names: Map<String, String>, expanded: Boolean, onSettings: () -> Unit) {
     val cards: List<@Composable (Modifier) -> Unit> = listOf(
-        { m -> ShiftsCard(s, colors, m) },
+        { m -> ShiftsCard(s, colors, names, m) },
         { m -> ValueCard("Overtime shifts", s.countsByCode.filterKeys { it.startsWith("+") }.values.sum().toString(), m) },
         { m -> ValueCard("Total hours", formatMinutes(s.totalWorkedMinutes), m) },
         { m -> ValueCard("Holiday days", s.holidayDays.toString(), m) },
@@ -118,7 +137,7 @@ private fun StatsCards(s: YearStats, colors: Map<String, Int>, expanded: Boolean
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ShiftsCard(s: YearStats, colors: Map<String, Int>, modifier: Modifier) {
+private fun ShiftsCard(s: YearStats, colors: Map<String, Int>, names: Map<String, String>, modifier: Modifier) {
     Card(modifier) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Shifts by type", style = MaterialTheme.typography.titleMedium)
@@ -133,7 +152,7 @@ private fun ShiftsCard(s: YearStats, colors: Map<String, Int>, modifier: Modifie
                         Row(
                             Modifier
                                 .testTag("shift-$code")
-                                .semantics(mergeDescendants = true) {}
+                                .clearAndSetSemantics { contentDescription = chipDescription(code, count, names) }
                                 .background(bg, RoundedCornerShape(50))
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -168,7 +187,8 @@ private fun PayCard(s: YearStats, onSettings: () -> Unit, modifier: Modifier) {
         Card(modifier) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Estimated pay", style = MaterialTheme.typography.titleMedium)
-                Text("Set your hourly rate in Settings", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val prompt = if (s.months.any { it.normalPayPence != null }) "Set your overtime rate in Settings" else "Set your hourly rate in Settings"
+                Text(prompt, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = onSettings) { Text("Open settings") }
             }
         }

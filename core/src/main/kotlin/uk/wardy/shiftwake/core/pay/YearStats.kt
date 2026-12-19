@@ -24,10 +24,7 @@ data class YearStats(
 fun yearStats(resolver: RotaResolver, year: Int, settings: PaySettings, zone: ZoneId): YearStats {
     val months = (1..12).map { monthSummary(resolver, YearMonth.of(year, it), settings, zone) }
     val counts = linkedMapOf<String, Int>()
-    for (day in months.flatMap { it.days }) {
-        val key = if (day.isOvertime) "+${day.shiftCode}" else day.shiftCode
-        counts[key] = (counts[key] ?: 0) + 1
-    }
+    for ((code, n) in months.flatMap { it.shiftCounts.entries }) counts[code] = (counts[code] ?: 0) + n
     val pays = months.map { it.totalPayPence }
     return YearStats(
         year = year,
@@ -35,9 +32,9 @@ fun yearStats(resolver: RotaResolver, year: Int, settings: PaySettings, zone: Zo
         countsByCode = counts,
         totalWorkedMinutes = months.sumOf { it.normalMinutes + it.overtimeMinutes },
         totalOvertimeMinutes = months.sumOf { it.overtimeMinutes },
-        holidayDays = months.sumOf { it.counts["Holiday"] ?: 0 },
-        leaveDays = months.sumOf { it.counts["AL"] ?: 0 },
-        sickDays = months.sumOf { it.counts["S"] ?: 0 },
+        holidayDays = months.sumOf { it.holidayDays },
+        leaveDays = months.sumOf { it.leaveDays },
+        sickDays = months.sumOf { it.sickDays },
         totalPayPence = if (pays.any { it == null }) null else pays.sumOf { it!! },
     )
 }

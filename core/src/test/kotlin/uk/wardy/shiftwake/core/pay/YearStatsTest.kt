@@ -88,4 +88,27 @@ class YearStatsTest {
         assertNotNull(s.totalPayPence)
         assertEquals(0L, s.totalPayPence)
     }
+
+    @Test
+    fun userShiftCodedSIsNotSick() {
+        val split = type(6, "Split", "S", "08:00", "12:00")
+        val r = RotaResolver(types + (6L to split), null, listOf(swap(d(2, 3), 6), status(d(2, 4), OverrideKind.SICK)).groupBy { it.date }, emptySet(), emptyList())
+        val s = yearStats(r, 2026, rate, zone)
+        assertEquals(1, s.sickDays)
+        assertEquals(mapOf("S" to 1), s.countsByCode)
+    }
+
+    private val fixedNoRate = PaySettings(1250, OvertimeMode.FIXED, BigDecimal("1.5"), null)
+
+    @Test
+    fun fixedWithoutOvertimeRateAndOvertimeGivesNullTotal() {
+        val r = resolver(listOf(swap(d(1, 5), 1), overtime(d(1, 6), 2)))
+        assertNull(yearStats(r, 2026, fixedNoRate, zone).totalPayPence)
+    }
+
+    @Test
+    fun fixedWithoutOvertimeRateAndNoOvertimeGivesTotal() {
+        val r = resolver(listOf(swap(d(1, 5), 1)))
+        assertEquals(9688L, yearStats(r, 2026, fixedNoRate, zone).totalPayPence)
+    }
 }

@@ -2,6 +2,7 @@ package uk.wardy.shiftwake.ui.stats
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -73,7 +74,7 @@ class StatsTest {
     }
 
     private fun vm() = StatsViewModel(
-        repo, PayPrefs(prefs), Clock.fixed(TestShiftWakeApp.TEST_NOW, ZoneOffset.UTC), ZoneId.of("Europe/London"), SavedStateHandle(),
+        repo, PayPrefs(prefs), Clock.fixed(TestShiftWakeApp.TEST_NOW, ZoneOffset.UTC), ZoneId.of("Europe/London"), SavedStateHandle(), UnconfinedTestDispatcher(),
     )
 
     /** 13 Early shifts (1-13 Dec 2026), one overtime Late (14 Dec), 2 leave days, 1 sick day, and one Early in 2025. */
@@ -105,8 +106,8 @@ class StatsTest {
         show(vm())
         rule.onNodeWithText("2026").assertIsDisplayed()
         rule.onNodeWithTag("shift-E").assertIsDisplayed()
-        rule.onNodeWithTag("shift-E").assertTextEquals("E", "13")
-        rule.onNodeWithTag("shift-+L").assertTextEquals("+L", "1")
+        rule.onNodeWithTag("shift-E").assertContentDescriptionEquals("Early: 13 shifts")
+        rule.onNodeWithTag("shift-+L").assertContentDescriptionEquals("Overtime Late: 1 shift")
         rule.onNodeWithTag("stat-Overtime shifts").assertTextEquals("Overtime shifts", "1")
         rule.onNodeWithTag("stat-Total hours").assertTextEquals("Total hours", "108h 15m")
         rule.onNodeWithTag("stat-Holiday days").assertTextEquals("Holiday days", "0")
@@ -123,18 +124,27 @@ class StatsTest {
     }
 
     @Test
+    fun fixedOvertimeWithoutRatePromptsForOvertimeRate() {
+        fixture()
+        PayPrefs(prefs).save(PaySettings(1250, OvertimeMode.FIXED, BigDecimal("1.5"), null))
+        show(vm())
+        rule.onNodeWithText("Set your overtime rate in Settings").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Set your hourly rate in Settings").assertDoesNotExist()
+    }
+
+    @Test
     fun statsYearSwitch() {
         fixture()
         show(vm())
         rule.onNodeWithContentDescription("Next year").assertIsNotEnabled()
         rule.onNodeWithContentDescription("Previous year").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("2025").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("shift-E").assertTextEquals("E", "1")
+        rule.onNodeWithTag("shift-E").assertContentDescriptionEquals("Early: 1 shift")
         rule.onNodeWithTag("stat-Annual leave days").assertTextEquals("Annual leave days", "0")
         rule.onNodeWithContentDescription("Previous year").assertIsNotEnabled()
         rule.onNodeWithContentDescription("Next year").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("2026").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("shift-E").assertTextEquals("E", "13")
+        rule.onNodeWithTag("shift-E").assertContentDescriptionEquals("Early: 13 shifts")
     }
 
     @Test

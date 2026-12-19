@@ -7,11 +7,14 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import uk.wardy.shiftwake.AppGraph
@@ -32,6 +35,7 @@ class StatsViewModel(
     clock: Clock,
     private val zone: ZoneId,
     private val state: SavedStateHandle = SavedStateHandle(),
+    computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     private val thisYear = LocalDate.now(clock.withZone(zone)).year
 
@@ -49,10 +53,15 @@ class StatsViewModel(
         .map { types -> types.associate { it.shortCode to it.colorArgb } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
+    /** Shift type name by short code. */
+    val names: StateFlow<Map<String, String>> = repo.observeShiftTypes()
+        .map { types -> types.associate { it.shortCode to it.name } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
     /** Null until the first calculation. */
     val stats: StateFlow<YearStats?> = combine(repo.observeResolver(), _year, prefs.flow) { resolver, year, settings ->
         yearStats(resolver, year, settings, zone)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }.flowOn(computeDispatcher).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private fun move(by: Int) {
         val next = (_year.value + by).coerceIn(years.value)
