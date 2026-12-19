@@ -14,6 +14,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import uk.wardy.shiftwake.ui.calendar.CalendarScreen
 import uk.wardy.shiftwake.ui.calendar.CalendarViewModel
 import uk.wardy.shiftwake.ui.holidays.HolidaysScreen
 import uk.wardy.shiftwake.ui.holidays.HolidaysViewModel
+import uk.wardy.shiftwake.ui.settings.AppearanceSetting
 import uk.wardy.shiftwake.ui.settings.ClockBackupSwitch
 import uk.wardy.shiftwake.ui.settings.SkipHolidaysSwitch
 import uk.wardy.shiftwake.ui.importer.ImportScreen
@@ -89,6 +91,8 @@ fun ShiftWakeNavHost(graph: AppGraph, modifier: Modifier = Modifier, nav: NavHos
         composable(Routes.SETTINGS) {
             ScreenScaffold(title = "Settings", onBack = back) {
                 RosterNameField(graph.settings)
+                val themeMode by graph.themeModeFlow.collectAsState(graph.themeMode())
+                AppearanceSetting(themeMode) { graph.setThemeMode(it) }
                 Button(onClick = { nav.navigate(Routes.SETTINGS_SHIFT_TYPES) }, modifier = Modifier.fillMaxWidth()) { Text("Shift types") }
                 Button(onClick = { nav.navigate(Routes.SETTINGS_CYCLE) }, modifier = Modifier.fillMaxWidth()) { Text("Cycle") }
                 var skipHolidays by remember { mutableStateOf(graph.skipHolidays()) }

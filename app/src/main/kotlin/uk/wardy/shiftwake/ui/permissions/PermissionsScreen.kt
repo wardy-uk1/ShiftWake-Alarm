@@ -30,16 +30,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-
-private val Red = Color(0xFFD32F2F)
-private val Green = Color(0xFF43A047)
+import uk.wardy.shiftwake.ui.theme.StatusOk
 
 /** Current permission status, re-checked every time the screen resumes. */
 @Composable
@@ -69,7 +66,7 @@ fun PermissionsScreen(modifier: Modifier = Modifier) {
         Perm.entries.forEach { perm ->
             val ok = status[perm] == true
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(14.dp).background(if (ok) Green else Red, CircleShape))
+                Box(Modifier.size(14.dp).background(if (ok) StatusOk else MaterialTheme.colorScheme.error, CircleShape))
                 Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                     Text(perm.title(), style = MaterialTheme.typography.titleMedium)
                     Text(perm.reason(), style = MaterialTheme.typography.bodyMedium)
@@ -118,16 +115,16 @@ private fun openSettings(context: Context, perm: Perm) {
     )
 }
 
-/** Red banner for the main screen; also the in-app fallback when the alarm warning can't post. */
+/** Error-coloured banner for the main screen; also the in-app fallback when the alarm warning can't post. */
 @Composable
 fun PermissionsBanner(missing: Set<Perm>, onFix: () -> Unit, modifier: Modifier = Modifier) {
     if (missing.isEmpty()) return
     Text(
         "Alarms may not ring — tap to fix",
-        color = Color.White,
+        color = MaterialTheme.colorScheme.onErrorContainer,
         modifier = modifier
             .fillMaxWidth()
-            .background(Red)
+            .background(MaterialTheme.colorScheme.errorContainer)
             .clickable(role = Role.Button, onClick = onFix)
             .padding(16.dp),
     )

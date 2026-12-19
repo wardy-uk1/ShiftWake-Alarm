@@ -1,9 +1,11 @@
 package uk.wardy.shiftwake.ring
 
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
@@ -17,7 +19,11 @@ import uk.wardy.shiftwake.ShiftWakeApp
 class RingActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The ring screen is always dark, so its bars are too (light icons), whatever the Appearance setting.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         // ShiftWake is ringing, so the Clock-app backup is not needed (the visible app may start the Clock activity).
         (application as ShiftWakeApp).graph.clockBackup.dismissForRing()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {

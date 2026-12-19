@@ -28,6 +28,7 @@ import uk.wardy.shiftwake.importer.DataStoreColumnMaps
 import uk.wardy.shiftwake.importer.ImportSources
 import uk.wardy.shiftwake.data.ShiftWakeDb
 import uk.wardy.shiftwake.ui.onboarding.SoundStore
+import uk.wardy.shiftwake.ui.theme.ThemeMode
 import uk.wardy.shiftwake.widget.GlanceWidgetUpdater
 import uk.wardy.shiftwake.widget.MidnightReceiver
 import uk.wardy.shiftwake.widget.WidgetUpdater
@@ -36,6 +37,9 @@ import java.time.ZoneId
 
 /** The "settings" preference for no alarms on holiday days. */
 const val PREF_SKIP_HOLIDAYS = "skip_alarms_on_holidays"
+
+/** The "settings" preference holding the Appearance choice (system, light or dark). */
+const val PREF_THEME_MODE = "theme_mode"
 
 /** Manual dependency graph; one instance is held by [ShiftWakeApp]. */
 class AppGraph(
@@ -68,6 +72,27 @@ class AppGraph(
             if (key == PREF_SKIP_HOLIDAYS) trySend(skipHolidays())
         }
         trySend(skipHolidays())
+        settings.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { settings.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    /** The Appearance setting (default: follow the phone). */
+    fun themeMode(): ThemeMode = try {
+        ThemeMode.fromStored(settings.getString(PREF_THEME_MODE, null))
+    } catch (e: Exception) {
+        ThemeMode.SYSTEM
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        settings.edit().putString(PREF_THEME_MODE, mode.stored).apply()
+    }
+
+    /** Emits the Appearance setting now and after every change. */
+    val themeModeFlow: Flow<ThemeMode> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == PREF_THEME_MODE) trySend(themeMode())
+        }
+        trySend(themeMode())
         settings.registerOnSharedPreferenceChangeListener(listener)
         awaitClose { settings.unregisterOnSharedPreferenceChangeListener(listener) }
     }

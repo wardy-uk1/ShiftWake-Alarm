@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import uk.wardy.shiftwake.core.model.ShiftType
 import uk.wardy.shiftwake.ui.ScreenScaffold
+import uk.wardy.shiftwake.ui.calendar.chipTextColor
 
 private const val NOT_EDITING = Long.MIN_VALUE
 private const val NEW_TYPE = 0L
@@ -112,5 +113,5 @@ fun CodeBadge(type: ShiftType, modifier: Modifier = Modifier) {
     Box(
         modifier.size(40.dp).background(Color(type.colorArgb), RoundedCornerShape(8.dp)),
         contentAlignment = Alignment.Center,
-    ) { Text(type.shortCode, color = Color.Black, style = MaterialTheme.typography.titleSmall) }
+    ) { Text(type.shortCode, color = chipTextColor(type.colorArgb), style = MaterialTheme.typography.titleSmall) }
 }
