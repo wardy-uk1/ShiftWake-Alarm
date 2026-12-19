@@ -11,31 +11,9 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import uk.wardy.shiftwake.core.roster.TextLine
+import uk.wardy.shiftwake.core.roster.OcrWord
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-
-/** One piece of recognised text with its bounding box. */
-internal data class OcrBox(val text: String, val left: Int, val top: Int, val bottom: Int)
-
-/**
- * Joins boxes that sit on the same visual row (a table's date and shift cells often come back as separate
- * lines) into one line, left to right, with rows ordered top to bottom.
- */
-internal fun groupIntoRows(boxes: List<OcrBox>): List<TextLine> {
-    val rows = mutableListOf<MutableList<OcrBox>>()
-    for (b in boxes.sortedBy { it.top }) {
-        val row = rows.lastOrNull()?.takeIf { r ->
-            val centre = (b.top + b.bottom) / 2
-            val first = r.first()
-            centre in first.top..first.bottom
-        }
-        if (row != null) row.add(b) else rows.add(mutableListOf(b))
-    }
-    return rows.map { r ->
-        TextLine(r.sortedBy { it.left }.joinToString(" ") { it.text.trim() }, r.first().top.toFloat())
-    }
-}
 
 /** Reads text from a screenshot or photo with ML Kit's bundled Latin model (on device, no network). */
 class ImageOcrSource(private val context: Context) : ImportSource {
@@ -58,12 +36,12 @@ class ImageOcrSource(private val context: Context) : ImportSource {
         } catch (e: java.io.IOException) {
             throw ImportException("Couldn't read that file", e)
         }
-        return Extracted.Lines(recognise(image))
+        return Extracted.Words(recogniseWords(image))
     }
 
-    suspend fun recognise(bitmap: Bitmap): List<TextLine> = recognise(InputImage.fromBitmap(bitmap, 0))
+    suspend fun recognise(bitmap: Bitmap): List<OcrWord> = recogniseWords(InputImage.fromBitmap(bitmap, 0))
 
-    private suspend fun recognise(image: InputImage): List<TextLine> {
+    private suspend fun recogniseWords(image: InputImage): List<OcrWord> {
         val result = try {
             recogniser().process(image).await()
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -71,11 +49,10 @@ class ImageOcrSource(private val context: Context) : ImportSource {
         } catch (e: Exception) {
             throw ImportException("Couldn't read that file", e)
         }
-        val boxes = result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
-            val r = line.boundingBox ?: return@mapNotNull null
-            OcrBox(line.text, r.left, r.top, r.bottom)
+        return result.textBlocks.flatMap { it.lines }.flatMap { it.elements }.mapNotNull { e ->
+            val r = e.boundingBox ?: return@mapNotNull null
+            OcrWord(e.text, r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat())
         }
-        return groupIntoRows(boxes)
     }
 
     private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { cont ->

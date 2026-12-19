@@ -23,7 +23,11 @@ import uk.wardy.shiftwake.core.model.Source
 import uk.wardy.shiftwake.core.roster.Candidate
 import uk.wardy.shiftwake.core.roster.ColumnMap
 import uk.wardy.shiftwake.core.roster.Confidence
+import uk.wardy.shiftwake.core.roster.GridResult
+import uk.wardy.shiftwake.core.roster.GridRosterParser
+import uk.wardy.shiftwake.core.roster.OcrWord
 import uk.wardy.shiftwake.core.roster.RosterParser
+import uk.wardy.shiftwake.core.roster.toLines
 import uk.wardy.shiftwake.data.RotaRepository
 import uk.wardy.shiftwake.importer.ColumnDraft
 import uk.wardy.shiftwake.importer.ColumnMapStore
@@ -60,13 +64,20 @@ sealed interface ImportUi {
     ) : ImportUi
 
     data object Review : ImportUi
-    data class Failed(val message: String) : ImportUi
+
+    /** Asks "What's your name on the roster?"; [current] pre-fills the field. */
+    data class NeedName(val current: String = "") : ImportUi
+
+    /** [changeName] adds a "Change name" action (the roster has no row with your name). */
+    data class Failed(val message: String, val changeName: Boolean = false) : ImportUi
     data class Saved(val count: Int) : ImportUi
 }
 
 const val NO_SHIFTS_IMAGE = "No shifts found — try a clearer screenshot"
 const val NO_SHIFTS_COLUMNS = "No shifts found — check the columns you picked"
 const val CANT_READ = "Couldn't read that file"
+/** The "settings" preference holding the user's name as it appears on the roster. */
+const val PREF_ROSTER_NAME = "roster_name"
 private const val MAX_NOTE = 200
 private const val PREVIEW_ROWS = 5
 
@@ -77,6 +88,8 @@ class ImportViewModel(
     private val clock: Clock,
     private val zone: ZoneId,
     private val release: () -> Unit = {},
+    private val rosterName: () -> String = { "" },
+    private val setRosterName: (String) -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow<ImportUi>(ImportUi.Idle)
     val state: StateFlow<ImportUi> = _state.asStateFlow()
@@ -95,15 +108,25 @@ class ImportViewModel(
     private var allRows: List<List<String>> = emptyList()
     private var headerKey = ""
     private var parser: RosterParser? = null
+    private var shiftTypes: List<ShiftType> = emptyList()
+    private var today: LocalDate = LocalDate.now()
+    private var words: List<OcrWord> = emptyList()
     private var existing: Map<LocalDate, List<DayOverride>> = emptyMap()
 
     fun load(uri: Uri) {
+        words = emptyList()
         _state.value = ImportUi.Loading
         guarded {
             val extracted = sourceFor(uri).extract(uri)
             _notice.value = extracted.notice
-            parser = RosterParser(repo.observeShiftTypes().first(), LocalDate.now(clock.withZone(zone)))
+            shiftTypes = repo.observeShiftTypes().first()
+            today = LocalDate.now(clock.withZone(zone))
+            parser = RosterParser(shiftTypes, today)
             when (extracted) {
+                is Extracted.Words -> {
+                    words = extracted.words
+                    readWords()
+                }
                 is Extracted.Lines -> {
                     val found = parser!!.parseLines(extracted.lines)
                     if (found.isEmpty()) _state.value = ImportUi.Failed(NO_SHIFTS_IMAGE) else showReview(found)
@@ -111,6 +134,38 @@ class ImportViewModel(
                 is Extracted.Rows -> startMapping(extracted.rows)
             }
         }
+    }
+
+    /** Reads the roster grid for the user's own row; with no grid in the words, falls back to reading lines. */
+    private suspend fun readWords() {
+        val name = rosterName().trim()
+        if (name.isEmpty()) {
+            _state.value = ImportUi.NeedName()
+            return
+        }
+        when (val r = GridRosterParser(shiftTypes, today).parse(words, name)) {
+            is GridResult.Found ->
+                if (r.candidates.isEmpty()) _state.value = ImportUi.Failed(NO_SHIFTS_IMAGE) else showReview(r.candidates)
+            is GridResult.NoGrid -> {
+                val found = parser!!.parseLines(words.toLines())
+                if (found.isEmpty()) _state.value = ImportUi.Failed(NO_SHIFTS_IMAGE) else showReview(found)
+            }
+            is GridResult.NameNotFound -> _state.value = ImportUi.Failed("Couldn't find \"$name\" on this roster", changeName = true)
+        }
+    }
+
+    /** Shows the name question again, pre-filled with the saved name. */
+    fun askName() {
+        if (words.isNotEmpty()) _state.value = ImportUi.NeedName(rosterName())
+    }
+
+    /** Remembers [name] as your name on the roster and reads the roster again with it. */
+    fun submitName(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || words.isEmpty()) return
+        setRosterName(trimmed)
+        _state.value = ImportUi.Loading
+        guarded { readWords() }
     }
 
     /** Runs [block] as the one current job (cancelling the previous), turning any failure into a plain message. */
@@ -259,6 +314,7 @@ class ImportViewModel(
     /** Back to the start (also used to cancel a load). */
     fun reset() {
         job?.cancel()
+        words = emptyList()
         _saveError.value = null
         _rows.value = emptyList()
         _notice.value = null
@@ -274,7 +330,12 @@ class ImportViewModel(
 
         fun factory(graph: AppGraph): ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                ImportViewModel(graph.repository, graph.importSources::forUri, graph.columnMaps, graph.clock, graph.zone, graph.importSources::close)
+                ImportViewModel(
+                    graph.repository, graph.importSources::forUri, graph.columnMaps, graph.clock, graph.zone,
+                    graph.importSources::close,
+                    rosterName = { graph.settings.getString(PREF_ROSTER_NAME, "").orEmpty() },
+                    setRosterName = { graph.settings.edit().putString(PREF_ROSTER_NAME, it).apply() },
+                )
             }
         }
     }

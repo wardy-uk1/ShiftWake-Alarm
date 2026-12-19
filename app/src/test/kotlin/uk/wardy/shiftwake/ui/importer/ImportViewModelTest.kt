@@ -32,6 +32,7 @@ import uk.wardy.shiftwake.TestShiftWakeApp
 import uk.wardy.shiftwake.core.model.DayOverride
 import uk.wardy.shiftwake.core.model.OverrideKind
 import uk.wardy.shiftwake.core.model.Source
+import uk.wardy.shiftwake.core.roster.OcrWord
 import uk.wardy.shiftwake.core.roster.TextLine
 import uk.wardy.shiftwake.data.RotaRepository
 import uk.wardy.shiftwake.data.ShiftWakeDb
@@ -59,6 +60,7 @@ class ImportViewModelTest {
     private lateinit var vm: ImportViewModel
     private lateinit var storeScope: CoroutineScope
     private var extracted: Extracted = Extracted.Lines(emptyList())
+    private var storedName = ""
     private var early = 0L
     private var late = 0L
     private val uri = Uri.parse("content://test/roster")
@@ -84,7 +86,7 @@ class ImportViewModelTest {
         }
         storeScope = CoroutineScope(Dispatchers.IO + Job())
         val store = PreferenceDataStoreFactory.create(scope = storeScope) { File(tmp.root, "cols.preferences_pb") }
-        vm = ImportViewModel(repo, { fake }, DataStoreColumnMaps(store), clock, zone)
+        vm = ImportViewModel(repo, { fake }, DataStoreColumnMaps(store), clock, zone, rosterName = { storedName }, setRosterName = { storedName = it })
     }
 
     @After
@@ -247,5 +249,63 @@ class ImportViewModelTest {
         vm.toggle(0)
         vm.edit(0, vm.rows.value[0].candidate.copy(shiftTypeId = early, start = null, end = null))
         assertFalse(vm.rows.value[0].include)
+    }
+
+    // ---- grid rosters (invented names)
+
+    private fun w(text: String, cx: Float, cy: Float) = OcrWord(text, cx - text.length * 4.5f, cy - 10f, cx + text.length * 4.5f, cy + 10f)
+
+    /** Header of three dates (21-23 Dec) over two people: Sam Example (OFF x3) and Jamie Rivers (06:00-14:15 on the 22nd, OFF otherwise). */
+    private fun gridWords(): List<OcrWord> {
+        val xs = listOf(300f, 380f, 460f)
+        val words = mutableListOf<OcrWord>()
+        listOf("21 Dec", "22 Dec", "23 Dec").forEachIndexed { i, d -> words += w(d, xs[i], 100f) }
+        words += w("Preferred", 60f, 100f)
+        words += w("Sam", 40f, 160f); words += w("Example", 100f, 160f)
+        words += w("Jamie", 40f, 220f); words += w("Rivers", 100f, 220f)
+        xs.forEach { words += w("OFF", it, 160f) }
+        words += w("OFF", xs[0], 220f); words += w("06:00", xs[1], 210f); words += w("14:15", xs[1], 231f); words += w("OFF", xs[2], 220f)
+        return words
+    }
+
+    @Test
+    fun importUsesGridWhenWordsHaveHeader() {
+        storedName = "Jamie Rivers"
+        load(Extracted.Words(gridWords()))
+        val rows = vm.rows.value
+        assertEquals(listOf(OverrideKind.OFF, OverrideKind.SWAP, OverrideKind.OFF), rows.map { it.candidate.kind })
+        // The seeded Early starts at 05:00, so 06:00-14:15 keeps its own times (to be checked).
+        assertEquals(LocalTime.of(6, 0), rows[1].candidate.start)
+        assertEquals(LocalTime.of(14, 15), rows[1].candidate.end)
+        assertEquals(listOf(mon21, tue22, LocalDate.of(2026, 12, 23)), rows.map { it.candidate.date })
+    }
+
+    @Test
+    fun wordsWithoutHeaderFallBackToLines() {
+        storedName = "Jamie Rivers"
+        load(Extracted.Words(listOf(w("21/12", 40f, 60f), w("E", 200f, 61f), w("22/12", 40f, 120f), w("L", 200f, 121f))))
+        assertEquals(listOf(early, late), vm.rows.value.map { it.candidate.shiftTypeId })
+    }
+
+    @Test
+    fun missingNameAsksFirst() {
+        load(Extracted.Words(gridWords()), until = { it is ImportUi.NeedName })
+        assertEquals(ImportUi.NeedName(""), vm.state.value)
+        vm.submitName("  Jamie Rivers ")
+        runBlocking { withTimeout(10_000) { vm.state.first { it is ImportUi.Review } } }
+        assertEquals("Jamie Rivers", storedName)
+        assertEquals(3, vm.rows.value.size)
+    }
+
+    @Test
+    fun nameNotFoundShowsError() {
+        storedName = "Nobody Here"
+        load(Extracted.Words(gridWords()), until = { it is ImportUi.Failed })
+        assertEquals(ImportUi.Failed("Couldn't find \"Nobody Here\" on this roster", changeName = true), vm.state.value)
+        vm.askName()
+        assertEquals(ImportUi.NeedName("Nobody Here"), vm.state.value)
+        vm.submitName("Jamie Rivers")
+        runBlocking { withTimeout(10_000) { vm.state.first { it is ImportUi.Review } } }
+        assertEquals(3, vm.rows.value.size)
     }
 }

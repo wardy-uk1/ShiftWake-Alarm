@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import uk.wardy.shiftwake.core.roster.OcrWord
 import uk.wardy.shiftwake.core.roster.TextLine
 
 /** What a source found in a file. [notice] is a short message for the user, e.g. that pages were skipped. */
@@ -12,6 +13,8 @@ sealed interface Extracted {
     val notice: String?
 
     data class Lines(val lines: List<TextLine>, override val notice: String? = null) : Extracted
+    /** Positioned words (from OCR or a PDF's text layer), for reading a grid roster. */
+    data class Words(val words: List<OcrWord>, override val notice: String? = null) : Extracted
     data class Rows(val rows: List<List<String>>, override val notice: String? = null) : Extracted
 }
 

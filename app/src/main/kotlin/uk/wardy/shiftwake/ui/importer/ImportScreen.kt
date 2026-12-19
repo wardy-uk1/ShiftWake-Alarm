@@ -6,7 +6,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,7 +62,16 @@ fun ImportScreen(vm: ImportViewModel, onBack: () -> Unit, onDone: () -> Unit) {
         }
         is ImportUi.Failed -> ScreenScaffold(title = "Import roster", onBack = back) {
             Text(s.message, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+            if (s.changeName) {
+                Button(onClick = { vm.askName() }, modifier = Modifier.fillMaxWidth()) { Text("Change name") }
+            }
             Button(onClick = { vm.reset() }, modifier = Modifier.fillMaxWidth()) { Text("Try another file") }
+        }
+        is ImportUi.NeedName -> {
+            ScreenScaffold(title = "Import roster", onBack = back) {
+                Text("Reading your roster…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            NameDialog(initial = s.current, onSubmit = vm::submitName, onCancel = { vm.reset() })
         }
         is ImportUi.Mapping -> ColumnMapScreen(s, vm, onBack = back)
         is ImportUi.Review -> ReviewScreen(vm, onBack = back)
@@ -71,4 +89,31 @@ fun ImportScreen(vm: ImportViewModel, onBack: () -> Unit, onDone: () -> Unit) {
             }
         }
     }
+}
+
+const val NAME_FIELD_TAG = "rosterNameField"
+
+/** The one-field "What's your name on the roster?" question; the answer is remembered. */
+@Composable
+private fun NameDialog(initial: String, onSubmit: (String) -> Unit, onCancel: () -> Unit) {
+    var name by rememberSaveable { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("What's your name on the roster?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Your roster lists everyone. This picks out your row.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    label = { Text("Name as shown") },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    modifier = Modifier.fillMaxWidth().testTag(NAME_FIELD_TAG),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSubmit(name) }, enabled = name.isNotBlank()) { Text("Continue") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+    )
 }

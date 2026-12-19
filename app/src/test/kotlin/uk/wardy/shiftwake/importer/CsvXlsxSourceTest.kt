@@ -64,18 +64,6 @@ class CsvXlsxSourceTest {
         assertEquals(LocalTime.MIDNIGHT, byTimes.single { it.date.dayOfMonth == 23 }.end)
     }
 
-    @Test
-    fun ocrBoxesOnOneRowAreJoined() {
-        val lines = groupIntoRows(
-            listOf(
-                OcrBox("E", 300, 102, 130),
-                OcrBox("22/12", 10, 160, 190),
-                OcrBox("21/12", 10, 100, 130),
-            ),
-        )
-        assertEquals(listOf("21/12 E", "22/12"), lines.map { it.text })
-    }
-
     // ---- crafted workbooks
     private val ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 

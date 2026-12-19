@@ -4,15 +4,11 @@ import uk.wardy.shiftwake.core.model.OverrideKind
 import uk.wardy.shiftwake.core.model.ShiftType
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.temporal.ChronoUnit
-import kotlin.math.abs
 
 /** Parses UK day-first roster text and rows into override [Candidate]s. Unparseable input is skipped. */
 class RosterParser(private val types: List<ShiftType>, private val today: LocalDate) {
 
     private class Label(val regex: Regex, val kind: OverrideKind, val typeId: Long?)
-
-    private class Outcome(val kind: OverrideKind, val typeId: Long?, val start: LocalTime?, val end: LocalTime?, val confidence: Confidence)
 
     private class Pending(val date: LocalDate, var raw: String, var outcome: Outcome?, val nextLineOnly: Boolean)
 
@@ -94,19 +90,7 @@ class RosterParser(private val types: List<ShiftType>, private val today: LocalD
 
     private fun labelOutcome(l: Label) = Outcome(l.kind, l.typeId, null, null, Confidence.HIGH)
 
-    private fun rangeOutcome(start: LocalTime, end: LocalTime): Outcome {
-        val best = types.filter { it.isWorking }
-            .map { it to minuteDistance(it.start, start) }
-            .filter { it.second <= 30 }
-            .minByOrNull { it.second }
-        return if (best != null) Outcome(OverrideKind.SWAP, best.first.id, null, null, Confidence.HIGH)
-        else Outcome(OverrideKind.SWAP, null, start, end, Confidence.LOW)
-    }
-
-    private fun minuteDistance(a: LocalTime, b: LocalTime): Int {
-        val d = abs(a.toSecondOfDay() - b.toSecondOfDay()) / 60
-        return minOf(d, 1440 - d)
-    }
+    private fun rangeOutcome(start: LocalTime, end: LocalTime) = matchRange(types, start, end)
 
     private class DateFound(val date: LocalDate?, val rest: String)
 
@@ -132,9 +116,7 @@ class RosterParser(private val types: List<ShiftType>, private val today: LocalD
             val y = yearS.toInt().let { if (yearS.length == 2) 2000 + it else it }
             return runCatching { LocalDate.of(y, month, day) }.getOrNull()
         }
-        return (today.year - 1..today.year + 1)
-            .mapNotNull { y -> runCatching { LocalDate.of(y, month, day) }.getOrNull() }
-            .minByOrNull { abs(ChronoUnit.DAYS.between(today, it)) }
+        return nearestYearDate(today, day, month)
     }
 
     private fun parseTime(text: String, endOfDay: Boolean = false): LocalTime? {
