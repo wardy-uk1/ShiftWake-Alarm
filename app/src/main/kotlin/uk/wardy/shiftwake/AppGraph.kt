@@ -1,6 +1,7 @@
 package uk.wardy.shiftwake
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -13,6 +14,7 @@ import uk.wardy.shiftwake.alarm.NextAlarmNotifier
 import uk.wardy.shiftwake.alarm.SnoozeStore
 import uk.wardy.shiftwake.data.RotaRepository
 import uk.wardy.shiftwake.data.ShiftWakeDb
+import uk.wardy.shiftwake.ui.onboarding.SoundStore
 import java.time.Clock
 import java.time.ZoneId
 
@@ -24,6 +26,9 @@ class AppGraph(
 ) {
     val db: ShiftWakeDb by lazy { ShiftWakeDb.create(context) }
     val repository: RotaRepository by lazy { RotaRepository(db) }
+    /** Plain (credential-protected) prefs; the UI only runs after unlock. Holds the `onboarded` flag. */
+    val settings: SharedPreferences by lazy { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    val sounds: SoundStore by lazy { SoundStore(context) }
     val snoozes: SnoozeStore by lazy { SnoozeStore(context) }
     val scheduler: AlarmScheduler by lazy {
         AlarmScheduler(context, repository, snoozes, clock, zone, NextAlarmNotifier(context, zone))

@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import uk.wardy.shiftwake.core.model.Cycle
 import uk.wardy.shiftwake.core.model.DayOverride
 import uk.wardy.shiftwake.core.model.OverrideKind
@@ -25,6 +26,11 @@ class RotaRepository(private val db: ShiftWakeDb) {
         db.overrides().observeAll(),
         db.skips().observeAll(),
     ) { types, cycle, overrides, skips -> buildResolver(types, cycle, overrides, skips) }
+
+    fun observeShiftTypes(): Flow<List<ShiftType>> =
+        db.shiftTypes().observeAll().map { list -> list.map { it.toModel() } }
+
+    suspend fun currentCycle(): Cycle? = db.cycle().get()?.toModel()
 
     suspend fun currentResolver(): RotaResolver = observeResolver().first()
 

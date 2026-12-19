@@ -17,6 +17,15 @@ private val ShiftWakeColors = darkColorScheme(
     onBackground = OffWhite,
     surface = Background,
     onSurface = OffWhite,
+    // Every other role is dark too, so no light Material defaults show through.
+    surfaceVariant = Color(0xFF1C1C1C),
+    onSurfaceVariant = Color(0xFFB8B8B8),
+    tertiary = Accent,
+    onTertiary = Background,
+    secondaryContainer = Color(0xFF2A2A2A),
+    onSecondaryContainer = OffWhite,
+    tertiaryContainer = Color(0xFF2A2A2A),
+    onTertiaryContainer = OffWhite,
 )
 
 /** Dark only: there is deliberately no light theme. */
