@@ -27,8 +27,6 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
-                System.getProperty("https.proxyHost")?.let { h -> it.systemProperty("robolectric.dependency.proxy.host", h) }
-                System.getProperty("https.proxyPort")?.let { p -> it.systemProperty("robolectric.dependency.proxy.port", p) }
             }
         }
     }
@@ -64,12 +62,4 @@ dependencies {
 
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
-}
-
-// Robolectric's native graphics runtime jar redirects to a host unreachable in this build
-// environment; the data-layer tests do not use native graphics, so exclude it.
-configurations.configureEach {
-    if (name.contains("UnitTest", ignoreCase = true)) {
-        exclude(group = "org.robolectric", module = "nativeruntime-dist-compat")
-    }
 }
