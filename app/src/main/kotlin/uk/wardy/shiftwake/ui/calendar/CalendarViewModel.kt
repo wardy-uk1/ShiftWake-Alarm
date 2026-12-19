@@ -69,14 +69,17 @@ data class DayDetail(
     val source: String,
     val overridden: Boolean,
     val skipped: Boolean,
+    /** True for a day off that comes from the cycle itself. */
+    val cycleRest: Boolean,
 )
 
 private const val RANGE_MONTHS = 24L
 private const val KEY_MONTH = "month"
 private const val KEY_SELECTED = "selected"
-private const val FALLBACK_COLOR = 0xFF6B7280.toInt()
+internal const val FALLBACK_COLOR = 0xFF6B7280.toInt()
 private val TITLE_FORMAT = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)
 private val HEADER_DATE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
+private val HEADER_DAY_TIME = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.UK)
 private val HEADER_TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)
 
 class CalendarViewModel(
@@ -85,6 +88,7 @@ class CalendarViewModel(
     private val clock: Clock,
     private val zone: ZoneId,
     private val state: SavedStateHandle = SavedStateHandle(),
+    settled: StateFlow<Boolean> = MutableStateFlow(true),
 ) : ViewModel() {
     val today: LocalDate get() = LocalDate.now(clock.withZone(zone))
     private val thisMonth = YearMonth.from(today)
@@ -116,8 +120,9 @@ class CalendarViewModel(
         buildDetail(resolver, overrides.filter { it.date == (sel ?: today) }, sel ?: today)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, buildDetail(null, emptyList(), _selected.value ?: today))
 
-    val header: StateFlow<String> = registered.map(::headerText)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, headerText(registered.value))
+    /** "Checking alarms…" until the scheduler has settled (first reschedule or cache restore) with nothing known. */
+    val header: StateFlow<String> = combine(registered, settled, ::headerText)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, headerText(registered.value, settled.value))
 
     fun select(date: LocalDate?) {
         _selected.value = date
@@ -146,7 +151,9 @@ class CalendarViewModel(
 
     fun toggleSkip(date: LocalDate) {
         viewModelScope.launch {
-            val skipped = repo.currentResolver().resolveDay(date).alarmSkipped
+            // Flip what the user sees; fall back to the stored state for a date outside the grid.
+            val skipped = month.value.days.firstOrNull { it.date == date }?.skipped
+                ?: repo.currentResolver().resolveDay(date).alarmSkipped
             repo.setSkip(date, !skipped)
         }
     }
@@ -155,17 +162,21 @@ class CalendarViewModel(
         viewModelScope.launch { repo.clearOverrides(date) }
     }
 
-    private fun headerText(alarm: CachedAlarm?): String {
-        alarm ?: return "No alarms set"
-        val time = alarm.triggerAt.atZone(zone).format(HEADER_TIME)
-        return if (alarm.snoozeCount > 0) {
-            "Snoozed: ${alarm.label} · alarm $time"
-        } else {
-            "Next: ${alarm.label} · ${alarm.shiftDate.format(HEADER_DATE)} · alarm $time"
+    private fun headerText(alarm: CachedAlarm?, settled: Boolean): String {
+        alarm ?: return if (settled) "No alarms set" else "Checking alarms…"
+        val at = alarm.triggerAt.atZone(zone)
+        val time = at.format(HEADER_TIME)
+        return when {
+            alarm.snoozeCount > 0 -> "Snoozed: ${alarm.label} · alarm $time"
+            // The alarm rings the day before the shift (e.g. a 00:30 Night): name both days.
+            at.toLocalDate() != alarm.shiftDate ->
+                "Next: ${alarm.label} ${alarm.shiftDate.format(HEADER_DATE)} · alarm ${at.format(HEADER_DAY_TIME)}"
+            else -> "Next: ${alarm.label} · ${alarm.shiftDate.format(HEADER_DATE)} · alarm $time"
         }
     }
 
     private fun buildMonth(resolver: RotaResolver?, types: List<ShiftType>, ym: YearMonth): MonthUi {
+        val today = this.today
         val start = ym.atDay(1).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val end = ym.atEndOfMonth().with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
         val days = generateSequence(start) { it.plusDays(1) }.takeWhile { !it.isAfter(end) }.map { d ->
@@ -182,6 +193,7 @@ class CalendarViewModel(
                 codes += type?.shortCode ?: fallback
                 colors += type?.colorArgb ?: FALLBACK_COLOR
             }
+            r?.restType?.let { codes += it.shortCode; colors += it.colorArgb }
             DayCell(
                 date = d, codes = codes, colors = colors, isToday = d == today,
                 hasOverride = r?.fromOverride == true, skipped = r?.alarmSkipped == true,
@@ -206,6 +218,7 @@ class CalendarViewModel(
             source = source,
             overridden = r?.fromOverride == true,
             skipped = r?.alarmSkipped == true,
+            cycleRest = r?.restType != null,
         )
     }
 

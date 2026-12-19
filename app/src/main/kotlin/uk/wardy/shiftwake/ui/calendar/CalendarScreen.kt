@@ -71,7 +71,8 @@ fun CalendarScreen(
             }
         } else {
             AdaptiveColumn(scroll = true) { MonthPane(vm, month, header, selected) }
-            if (selected != null) DaySheet(panel, types, vm, onDismiss = { vm.select(null) })
+            // The panel flow can lag the tap by a frame; wait until it describes the tapped day.
+            if (selected != null && panel.date == selected) DaySheet(panel, types, vm, onDismiss = { vm.select(null) })
         }
     }
 }

@@ -34,8 +34,11 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /** Chip text colour chosen for contrast against the user's chip colour (chip colours are user data). */
-internal fun chipTextColor(chipArgb: Int): Color =
-    if (Color(chipArgb).luminance() > 0.4f) Color.Black else Color.White
+internal fun chipTextColor(chipArgb: Int): Color {
+    val l = Color(chipArgb).luminance()
+    // WCAG contrast of black text is (l + 0.05) / 0.05; of white text 1.05 / (l + 0.05). Take the higher.
+    return if ((l + 0.05f) / 0.05f >= 1.05f / (l + 0.05f)) Color.Black else Color.White
+}
 
 private val DAY_NAMES = listOf(
     DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY,
@@ -88,7 +91,6 @@ private fun RowScope.DayCellView(cell: DayCell, isSelected: Boolean, onDay: (jav
         Modifier
             .weight(1f)
             .heightIn(min = 60.dp)
-            .alpha(if (cell.inMonth) 1f else 0.4f)
             .border(border, RoundedCornerShape(8.dp))
             .clickable { onDay(cell.date) }
             .semantics(mergeDescendants = true) { contentDescription = desc }
@@ -97,12 +99,17 @@ private fun RowScope.DayCellView(cell: DayCell, isSelected: Boolean, onDay: (jav
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(cell.date.dayOfMonth.toString(), style = MaterialTheme.typography.labelMedium, color = scheme.onSurface)
+            Text(
+                cell.date.dayOfMonth.toString(),
+                modifier = Modifier.alpha(if (cell.inMonth) 1f else 0.4f),
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurface,
+            )
             if (cell.hasOverride) Box(Modifier.size(6.dp).background(scheme.primary, CircleShape))
             if (cell.skipped) Text("🔔", fontSize = 10.sp, textDecoration = TextDecoration.LineThrough)
         }
         cell.codes.forEachIndexed { i, code ->
-            val color = cell.colors.getOrElse(i) { 0xFF6B7280.toInt() }
+            val color = cell.colors.getOrElse(i) { FALLBACK_COLOR }
             Text(
                 code,
                 modifier = Modifier

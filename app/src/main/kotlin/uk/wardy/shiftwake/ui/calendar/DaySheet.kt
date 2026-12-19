@@ -61,7 +61,9 @@ fun DayPanel(detail: DayDetail, types: List<ShiftType>, vm: CalendarViewModel, m
                 when (detail.status) {
                     OverrideKind.LEAVE -> "On leave"
                     OverrideKind.SICK -> "Sick"
-                    else -> "Day off"
+                    OverrideKind.OFF -> "Day off"
+                    null -> if (detail.cycleRest) "Day off (from your cycle)" else "No shift"
+                    else -> "No shift"
                 },
                 style = MaterialTheme.typography.bodyLarge,
             )

@@ -35,7 +35,12 @@ class AlarmScheduler(
     private val cache: PlannedCache = PlannedCache(context),
 ) {
     private val mutex = Mutex()
-    private val _registered = MutableStateFlow<CachedAlarm?>(null)
+    // Seeded from the cache (unfired entries only) so a cold start shows the last registered alarm.
+    private val _registered = MutableStateFlow<CachedAlarm?>(cache.load()?.takeIf { !it.fired })
+    private val _settled = MutableStateFlow(false)
+
+    /** False until the first reschedule or cache restore has finished in this process. */
+    val settled: StateFlow<Boolean> = _settled.asStateFlow()
 
     /** The alarm currently registered with AlarmManager (null if none); updated by every registration or clear. */
     val registered: StateFlow<CachedAlarm?> = _registered.asStateFlow()
@@ -76,22 +81,23 @@ class AlarmScheduler(
         }
         val chosen = candidates.minByOrNull { it.triggerAt }
 
-        var registered: CachedAlarm? = null
+        var result: CachedAlarm? = null
         if (chosen == null) {
             cancel()
             notifier?.clearAlarmProblem()
         } else if (canScheduleExact() && register(chosen)) {
-            registered = chosen
+            result = chosen
             notifier?.clearAlarmProblem()
         } else {
             Log.e(TAG, "Exact alarms not permitted; alarm NOT scheduled")
             cancel()
             notifier?.showAlarmProblem()
         }
-        cache.save(registered)
-        _registered.value = registered
-        notifier?.show(registered)
-        registered
+        cache.save(result)
+        _registered.value = result
+        notifier?.show(result)
+        _settled.value = true
+        result
     }
 
     /**
@@ -105,6 +111,7 @@ class AlarmScheduler(
                 cache.save(alarm)
                 _registered.value = alarm
                 notifier?.show(alarm)
+                _settled.value = true
             }
         }
     }
@@ -120,6 +127,14 @@ class AlarmScheduler(
      * older ones are ignored.
      */
     fun scheduleFromCache() {
+        try {
+            restoreFromCache()
+        } finally {
+            _settled.value = true
+        }
+    }
+
+    private fun restoreFromCache() {
         val cached = cache.load() ?: return
         val now = clock.instant()
         val at = when {

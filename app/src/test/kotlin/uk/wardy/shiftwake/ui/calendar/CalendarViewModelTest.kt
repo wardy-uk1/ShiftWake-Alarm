@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import androidx.compose.ui.graphics.luminance
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -173,5 +174,42 @@ class CalendarViewModelTest {
         runBlocking { repo.setOverride(DayOverride(fri18, OverrideKind.SWAP, late, null, null, null, Source.IMPORT)) }
         val d2 = runBlocking { withTimeout(10_000) { vm.panel.first { it.overridden } } }
         assertEquals("Imported", d2.source)
+    }
+
+    @Test
+    fun cycleOffDayShowsO() {
+        val c = cell(LocalDate.of(2026, 12, 20)) { it.codes == listOf("O") }
+        assertFalse(c.hasOverride)
+        val d = runBlocking { vm.select(LocalDate.of(2026, 12, 20)); withTimeout(10_000) { vm.panel.first { it.date == LocalDate.of(2026, 12, 20) && it.cycleRest } } }
+        assertTrue(d.shifts.isEmpty())
+    }
+
+    @Test
+    fun alarmOnPreviousDayShowsItsOwnDay() {
+        registered.value = CachedAlarm(Instant.parse("2026-12-18T23:00:00Z"), LocalDate.of(2026, 12, 19), LocalTime.of(0, 30), 0, "Night")
+        assertEquals("Next: Night Sat 19 Dec · alarm Fri 23:00", runBlocking { vm.header.first { it.startsWith("Next") } })
+    }
+
+    @Test
+    fun headerChecksUntilSettled() {
+        val settled = MutableStateFlow(false)
+        val v = CalendarViewModel(repo, registered, clock, zone, SavedStateHandle(), settled)
+        try {
+            assertEquals("Checking alarms…", v.header.value)
+            settled.value = true
+            assertEquals("No alarms set", runBlocking { v.header.first { it != "Checking alarms…" } })
+        } finally {
+            v.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun chipTextContrastAtLeast4_5() {
+        listOf(0xFF26A69A, 0xFFFFB300, 0xFF6B7280, 0xFF1E3A8A, 0xFFF5F5F5, 0xFF000000).forEach { argb ->
+            val bg = androidx.compose.ui.graphics.Color(argb.toInt()).luminance()
+            val fg = chipTextColor(argb.toInt()).luminance()
+            val ratio = (maxOf(bg, fg) + 0.05f) / (minOf(bg, fg) + 0.05f)
+            assertTrue("#${argb.toString(16)} ratio $ratio", ratio >= 4.5f)
+        }
     }
 }

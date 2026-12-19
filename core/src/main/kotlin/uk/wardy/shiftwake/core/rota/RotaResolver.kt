@@ -36,13 +36,16 @@ class RotaResolver(
             typeFor(ot)?.let { shifts += shift(date, it, ot, isOvertime = true) }
         }
 
+        val working = shifts.filter { it.type.isWorking }
+        val restType = if (replacing == null && working.isEmpty()) cycleType(date)?.takeIf { !it.isWorking } else null
         val status = replacing?.kind?.takeIf { it != OverrideKind.SWAP }
         return ResolvedDay(
             date = date,
-            shifts = shifts.filter { it.type.isWorking },
+            shifts = working,
             status = status,
             fromOverride = dayOverrides.isNotEmpty(),
             alarmSkipped = date in skips,
+            restType = restType,
         )
     }
 

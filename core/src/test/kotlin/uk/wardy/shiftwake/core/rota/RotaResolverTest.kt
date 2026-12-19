@@ -176,4 +176,14 @@ class RotaResolverTest {
         val d = LocalDate.of(2026, 12, 7)
         assertTrue(resolver(listOf(override(d, OverrideKind.OVERTIME))).resolveDay(d).shifts.isEmpty())
     }
+
+    @Test
+    fun cycleOffDayExposesRestType() {
+        val offDay = LocalDate.of(2026, 12, 7)
+        assertEquals(off, resolver().resolveDay(offDay).restType)
+        assertNull(resolver().resolveDay(LocalDate.of(2026, 12, 1)).restType)
+        assertNull(resolver(listOf(override(offDay, OverrideKind.LEAVE))).resolveDay(offDay).restType)
+        assertNull(resolver(listOf(override(offDay, OverrideKind.OVERTIME, 1))).resolveDay(offDay).restType)
+        assertNull(resolver(cycle = null).resolveDay(offDay).restType)
+    }
 }

@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -87,6 +88,19 @@ class AlarmSchedulerTest {
         assertEquals(earlyAlarm.toEpochMilli(), alarms[0].triggerAtMs)
         assertNotNull(alarms[0].showIntent)
         assertEquals(earlyAlarm.toEpochMilli(), alarmManager.nextAlarmClock.triggerTime)
+    }
+
+    @Test
+    fun coldStartSeedsFromCache() {
+        val alarm = CachedAlarm(earlyAlarm, LocalDate.of(2026, 12, 19), LocalTime.of(5, 0), 0, "Early")
+        cache.save(alarm)
+        val fresh = AlarmScheduler(context, repo, snoozes, clock, zone, null, cache)
+        assertEquals(alarm, fresh.registered.value)
+        assertFalse(fresh.settled.value)
+        fresh.scheduleFromCache()
+        assertTrue(fresh.settled.value)
+        cache.save(alarm.copy(fired = true))
+        assertNull(AlarmScheduler(context, repo, snoozes, clock, zone, null, cache).registered.value)
     }
 
     @Test

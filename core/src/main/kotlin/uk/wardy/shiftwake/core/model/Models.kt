@@ -63,4 +63,6 @@ data class ResolvedDay(
     val status: OverrideKind?,
     val fromOverride: Boolean,
     val alarmSkipped: Boolean,
+    /** The non-working cycle-slot type (e.g. Off) when the day has no working shift and no replacing override. */
+    val restType: ShiftType? = null,
 )
