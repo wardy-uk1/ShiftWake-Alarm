@@ -16,7 +16,9 @@ val StatusOk = Color(0xFF43A047)
 
 private val White = Color(0xFFFFFFFF)
 private val NearBlack = Color(0xFF111111)
-private val DarkAmber = Color(0xFFB26A00)
+/** Light-theme amber; white text on it has a contrast of at least 4.5:1. */
+val LightPrimary = Color(0xFF9E5F00)
+private val DarkAmber = LightPrimary
 
 private val DarkColors = darkColorScheme(
     primary = Accent,

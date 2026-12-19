@@ -42,6 +42,7 @@
 
         <activity
             android:name=".ring.RingActivity"
+            android:theme="@style/Theme.ShiftWake.Ring"
             android:directBootAware="true"
             android:exported="false"
             android:excludeFromRecents="true"

@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,12 +56,13 @@ fun RingScreen(ui: RingUi, onDismiss: () -> Unit, onSnooze: () -> Unit) {
     ShiftWakeTheme(ThemeMode.DARK) {
         val config = LocalConfiguration.current
         val width = windowWidthClass()
+        val fontScale = LocalDensity.current.fontScale
         val short = config.screenHeightDp <= SHORT_SCREEN_DP
-        val timeSize = when {
-            short -> 72.sp
-            width == WindowWidthSizeClass.Compact -> 96.sp
-            width == WindowWidthSizeClass.Medium -> 120.sp
-            else -> 160.sp
+        val baseSize = when {
+            short -> 72
+            width == WindowWidthSizeClass.Compact -> 96
+            width == WindowWidthSizeClass.Medium -> 120
+            else -> 160
         }
         val twoPane = width == WindowWidthSizeClass.Expanded && config.screenWidthDp > config.screenHeightDp
         BoxWithConstraints(
@@ -71,9 +73,17 @@ fun RingScreen(ui: RingUi, onDismiss: () -> Unit, onSnooze: () -> Unit) {
                 .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
             val minHeight = maxHeight
+            // The time stays on one line: shrink it until five digits fit the pane (about 0.62em each, scaled by font size).
+            val paneWidth = if (twoPane) (maxWidth - 48.dp - 48.dp) / 2 else maxWidth - 48.dp
+            val fit = paneWidth.value / 3.1f / fontScale
+            val timeSize = minOf(baseSize.toFloat(), fit).sp
             if (twoPane) {
                 Row(
-                    Modifier.fillMaxSize().padding(24.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = minHeight)
+                        .padding(24.dp),
                     horizontalArrangement = Arrangement.spacedBy(48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -108,6 +118,8 @@ private fun TimeBlock(ui: RingUi, timeSize: androidx.compose.ui.unit.TextUnit) {
             color = MaterialTheme.colorScheme.onBackground,
             fontSize = timeSize,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -59,5 +60,15 @@ class RingScreenAdaptiveTest {
         show()
         val d = rule.onNodeWithText("Dismiss").getUnclippedBoundsInRoot()
         assertTrue("width ${d.right - d.left}", d.right - d.left <= 480.dp)
+    }
+
+    @Test
+    @Config(qualifiers = "w900dp-h400dp-land", fontScale = 1.5f)
+    fun ringTwoPaneShortTallFontScale() {
+        show()
+        rule.onNodeWithText("Dismiss").performScrollTo().assertIsDisplayed()
+        val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        rule.onNodeWithText("04:30").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(results)
+        assertEquals(1, results.first().lineCount)
     }
 }

@@ -1,5 +1,7 @@
 package uk.wardy.shiftwake
 
+import android.content.res.Configuration
+import android.content.res.Resources
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -18,7 +20,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import uk.wardy.shiftwake.ui.ShiftWakeNavHost
 import uk.wardy.shiftwake.ui.theme.ShiftWakeTheme
-import uk.wardy.shiftwake.ui.theme.isDark
+import uk.wardy.shiftwake.ui.theme.ThemeMode
 
 private const val LIGHT_NAV_SCRIM = 0xE6FFFFFF.toInt()
 private const val DARK_NAV_SCRIM = 0x801B1B1B.toInt()
@@ -27,6 +29,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val graph = (application as ShiftWakeApp).graph
+        // Before the first frame, with the stored mode, so the bars match from the start.
+        edgeToEdge(graph.themeMode())
         // While visible, keep the Clock-app backup in line with the registered alarm (now and after every change).
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -40,18 +44,29 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val mode by graph.themeModeFlow.collectAsState(graph.themeMode())
-            val dark = isDark(mode)
-            // Bar icons contrast with the effective theme: dark icons on light, light icons on dark.
-            DisposableEffect(dark) {
-                enableEdgeToEdge(
-                    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
-                    navigationBarStyle = SystemBarStyle.auto(LIGHT_NAV_SCRIM, DARK_NAV_SCRIM) { dark },
-                )
+            // Later changes of the setting: bar icons follow the effective theme.
+            DisposableEffect(mode) {
+                edgeToEdge(mode)
                 onDispose { }
             }
             ShiftWakeTheme(mode) {
                 Surface(Modifier.fillMaxSize()) { ShiftWakeNavHost(graph) }
             }
         }
+    }
+
+    /** Edge to edge with bar icons that contrast with the effective theme: dark icons on light, light icons on dark. */
+    private fun edgeToEdge(mode: ThemeMode) {
+        val dark: (Resources) -> Boolean = {
+            when (mode) {
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+                ThemeMode.SYSTEM -> (it.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            }
+        }
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT, dark),
+            navigationBarStyle = SystemBarStyle.auto(LIGHT_NAV_SCRIM, DARK_NAV_SCRIM, dark),
+        )
     }
 }

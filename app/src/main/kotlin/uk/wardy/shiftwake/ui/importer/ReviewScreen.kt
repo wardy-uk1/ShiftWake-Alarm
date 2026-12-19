@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,7 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import uk.wardy.shiftwake.core.model.OverrideKind
@@ -48,6 +51,7 @@ const val SAVE_IMPORT_TAG = "saveImport"
 /** The "check" tag is amber in every theme. */
 private val AMBER = Color(0xFFFFB300)
 private val DATE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
+private const val SHORT_SCREEN_DP = 480
 private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)
 
 /** The found days: switch each on or off, tap one to change its shift, then save. */
@@ -63,21 +67,47 @@ fun ReviewScreen(vm: ImportViewModel, onBack: () -> Unit) {
     val saving by vm.saving.collectAsState()
     val count = rows.count { it.include }
 
-    ScreenScaffold(title = "Check these shifts", onBack = onBack, scroll = false) {
-        matchedName?.let { Text("Shifts for $it", style = MaterialTheme.typography.titleMedium) }
-        notice?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    // On short screens (landscape phones) Back and Save share one compact top row so the list gets the height.
+    val short = LocalConfiguration.current.screenHeightDp < SHORT_SCREEN_DP
+    val saveButton: @Composable (Modifier) -> Unit = { modifier ->
+        Button(
+            onClick = vm::saveAsync,
+            enabled = count > 0 && !saving,
+            modifier = modifier.testTag(SAVE_IMPORT_TAG),
+        ) { Text(if (count == 1) "Save 1 day" else "Save $count days") }
+    }
+
+    ScreenScaffold(title = null, onBack = if (short) null else onBack, scroll = false) {
+        if (short) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onBack) { Text("Back") }
+                Text(
+                    "Check these shifts",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics { heading() },
+                )
+                saveButton(Modifier)
+            }
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            if (!short) {
+                item {
+                    Text(
+                        "Check these shifts",
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
+                    )
+                }
+            }
+            matchedName?.let { item { Text("Shifts for $it", style = MaterialTheme.typography.titleMedium) } }
+            notice?.let { item { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
             itemsIndexed(rows) { i, row ->
-                ReviewItem(row, types, onToggle = { vm.toggle(i) }, onEdit = { editing = i })
+                ReviewItem(row, types, compact = short, onToggle = { vm.toggle(i) }, onEdit = { editing = i })
                 HorizontalDivider()
             }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Button(
-            onClick = vm::saveAsync,
-            enabled = count > 0 && !saving,
-            modifier = Modifier.fillMaxWidth().testTag(SAVE_IMPORT_TAG),
-        ) { Text(if (count == 1) "Save 1 day" else "Save $count days") }
+        if (!short) saveButton(Modifier.fillMaxWidth())
     }
 
     editing?.let { index ->
@@ -107,10 +137,10 @@ private fun describe(c: Candidate, types: List<ShiftType>): String {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReviewItem(row: ReviewRow, types: List<ShiftType>, onToggle: () -> Unit, onEdit: () -> Unit) {
+private fun ReviewItem(row: ReviewRow, types: List<ShiftType>, compact: Boolean, onToggle: () -> Unit, onEdit: () -> Unit) {
     val c = row.candidate
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onEdit).padding(vertical = 12.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onEdit).padding(vertical = if (compact) 6.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
