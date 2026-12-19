@@ -10,11 +10,14 @@ import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import uk.wardy.shiftwake.MainDispatcherRule
 import uk.wardy.shiftwake.ShiftWakeApp
 import uk.wardy.shiftwake.TestShiftWakeApp
 import uk.wardy.shiftwake.backup.toBackupLabel
@@ -27,16 +30,24 @@ import java.util.concurrent.CopyOnWriteArrayList
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestShiftWakeApp::class)
 class BackupViewModelTest {
+    @get:Rule
+    val main = MainDispatcherRule()
+
     private val context: Application = ApplicationProvider.getApplicationContext()
     private val graph get() = (context as ShiftWakeApp).graph
     private val file = Uri.parse("content://test/backup")
     private val saved = ByteArrayOutputStream()
     private var readable: ByteArray = ByteArray(0)
 
-    private fun vm() = BackupViewModel(
+    @Before
+    fun setUp() {
+        main.onFinished { graph.db.close() } // registered first, so it runs after the ViewModels are cancelled
+    }
+
+    private fun vm() = main.track(BackupViewModel(
         graph.backupWriter, graph.backupRestorer, graph.settings, graph.zone, { LocalDate.of(2026, 12, 19) },
         openIn = { ByteArrayInputStream(readable) }, openOut = { saved },
-    )
+    ))
 
     private fun awaitUntil(what: String, cond: () -> Boolean) {
         val end = System.currentTimeMillis() + 10_000
@@ -96,10 +107,10 @@ class BackupViewModelTest {
         val broken = object : java.io.OutputStream() {
             override fun write(b: Int) = throw java.io.IOException("disk full")
         }
-        val vm = BackupViewModel(
+        val vm = main.track(BackupViewModel(
             graph.backupWriter, graph.backupRestorer, graph.settings, graph.zone, { LocalDate.of(2026, 12, 19) },
             openIn = { null }, openOut = { broken }, discard = { discarded += it },
-        )
+        ))
         val messages = CopyOnWriteArrayList<String>()
         CoroutineScope(Dispatchers.Unconfined).launch { vm.messages.collect { messages += it } }
         vm.save(file)
@@ -118,12 +129,12 @@ class BackupViewModelTest {
                 return object : android.content.SharedPreferences.Editor by e { override fun commit() = false }
             }
         }
-        val vm = BackupViewModel(
+        val vm = main.track(BackupViewModel(
             graph.backupWriter,
             uk.wardy.shiftwake.backup.BackupRestorer(graph.db, graph.sounds, failing, graph.clockBackupStore),
             graph.settings, graph.zone, { LocalDate.of(2026, 12, 19) },
             openIn = { ByteArrayInputStream(readable) }, openOut = { saved },
-        )
+        ))
         val messages = CopyOnWriteArrayList<String>()
         CoroutineScope(Dispatchers.Unconfined).launch { vm.messages.collect { messages += it } }
         vm.load(file)

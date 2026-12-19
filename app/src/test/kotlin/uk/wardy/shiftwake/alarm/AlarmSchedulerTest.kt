@@ -98,7 +98,7 @@ class AlarmSchedulerTest {
         val fresh = AlarmScheduler(context, repo, snoozes, clock, zone, null, cache)
         assertEquals(alarm, fresh.registered.value)
         assertFalse(fresh.settled.value)
-        fresh.scheduleFromCache()
+        runBlocking { fresh.scheduleFromCache() }
         assertTrue(fresh.settled.value)
         cache.save(alarm.copy(fired = true))
         assertNull(AlarmScheduler(context, repo, snoozes, clock, zone, null, cache).registered.value)
@@ -219,7 +219,7 @@ class AlarmSchedulerTest {
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE))
         assertTrue(scheduledMillis().isEmpty())
         db.close() // the credential-protected DB is unreadable before unlock
-        AlarmScheduler(context, repo, SnoozeStore(context), clock, zone).scheduleFromCache()
+        runBlocking { AlarmScheduler(context, repo, SnoozeStore(context), clock, zone).scheduleFromCache() }
         assertEquals(listOf(earlyAlarm.toEpochMilli()), scheduledMillis())
     }
 
@@ -236,14 +236,14 @@ class AlarmSchedulerTest {
     @Test
     fun cachedPassedWithinTwoHoursFiresSoon() {
         cache.save(cached(now.minusSeconds(3600)))
-        scheduler.scheduleFromCache()
+        runBlocking { scheduler.scheduleFromCache() }
         assertEquals(listOf(now.plusSeconds(5).toEpochMilli()), scheduledMillis())
     }
 
     @Test
     fun cacheOlderThanTwoHoursIgnored() {
         cache.save(cached(now.minusSeconds(2 * 3600 + 60)))
-        scheduler.scheduleFromCache()
+        runBlocking { scheduler.scheduleFromCache() }
         assertTrue(scheduledMillis().isEmpty())
     }
 

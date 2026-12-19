@@ -18,6 +18,14 @@ data class CachedAlarm(
     val originalTriggerAt: Instant = triggerAt,
 )
 
+/** Identifies one ring: the shift (date and start second, as in the ALARM_FIRE extras) and its snooze count. */
+data class FireId(val shiftDateEpochDay: Long, val shiftStartSecond: Int, val snoozeCount: Int)
+
+/** Whether this cached alarm is the one [id] identifies. */
+fun CachedAlarm.isFor(id: FireId): Boolean =
+    shiftDate.toEpochDay() == id.shiftDateEpochDay && shiftStart.toSecondOfDay() == id.shiftStartSecond &&
+        snoozeCount == id.snoozeCount
+
 /**
  * Copy of the registered alarm in device-protected storage, so it can be restored on
  * LOCKED_BOOT_COMPLETED, before the credential-protected database is readable.
@@ -53,14 +61,19 @@ class PlannedCache(context: Context) {
         )
     }
 
-    private companion object {
-        const val PREFS = "planned_cache"
-        const val KEY_AT = "at"
-        const val KEY_DATE = "shiftDate"
-        const val KEY_START = "shiftStartSecond"
-        const val KEY_COUNT = "snoozeCount"
-        const val KEY_LABEL = "label"
-        const val KEY_FIRED = "fired"
-        const val KEY_ORIGINAL = "originalTriggerAt"
+    companion object {
+        /**
+         * Held (across all instances: they share one preferences file) while the cache is read, decided on and
+         * written, so marking a fire can never be overwritten by a decision made from the unfired entry.
+         */
+        val LOCK = Any()
+        private const val PREFS = "planned_cache"
+        private const val KEY_AT = "at"
+        private const val KEY_DATE = "shiftDate"
+        private const val KEY_START = "shiftStartSecond"
+        private const val KEY_COUNT = "snoozeCount"
+        private const val KEY_LABEL = "label"
+        private const val KEY_FIRED = "fired"
+        private const val KEY_ORIGINAL = "originalTriggerAt"
     }
 }

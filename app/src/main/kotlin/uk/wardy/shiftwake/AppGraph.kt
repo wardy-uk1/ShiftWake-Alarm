@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import android.os.UserManager
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import uk.wardy.shiftwake.alarm.AlarmScheduler
+import uk.wardy.shiftwake.alarm.FireId
 import uk.wardy.shiftwake.alarm.NextAlarmNotifier
 import uk.wardy.shiftwake.alarm.SnoozeStore
 import uk.wardy.shiftwake.backup.BackupRestorer
@@ -140,6 +142,13 @@ class AppGraph(
         AlarmScheduler(context, repository, snoozes, clock, zone, notifier, widget = widgetUpdater, skipHolidays = ::skipHolidays)
     }
 
+    /** Before first unlock the database is expected to be unreadable, so a failed reschedule is not a fault. */
+    private fun userUnlocked(): Boolean = try {
+        context.getSystemService(UserManager::class.java)?.isUserUnlocked ?: true
+    } catch (e: Exception) {
+        true
+    }
+
     private fun fullScreenIntentAllowed(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
         context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
@@ -156,17 +165,22 @@ class AppGraph(
     /**
      * The single entry point for re-planning the alarm (the scheduler serialises concurrent calls).
      * If the database is unreadable (before first unlock) it falls back to the cached alarm.
-     * [afterFire] first marks the alarm that just fired so it is not treated as missed.
+     * [afterFire] first marks the alarm that just fired so it is not treated as missed. If re-planning after a
+     * fire fails once the phone is unlocked and the cache restores nothing, a loud notification says so.
      */
-    fun requestReschedule(afterFire: Boolean = false): Job = guarded {
+    fun requestReschedule(afterFire: FireId? = null): Job = guarded {
         try {
-            if (afterFire) scheduler.markFired()
+            if (afterFire != null) scheduler.markFired(afterFire)
             scheduler.reschedule()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Reschedule failed; falling back to cache", e)
-            scheduler.scheduleFromCache()
+            val restored = scheduler.scheduleFromCache()
+            if (afterFire != null && restored == null && userUnlocked()) {
+                Log.e(TAG, "No next alarm could be set after a fire")
+                notifier.showAlarmProblem(rescheduleFailed = true)
+            }
         }
         try {
             clockBackup.syncBackground()

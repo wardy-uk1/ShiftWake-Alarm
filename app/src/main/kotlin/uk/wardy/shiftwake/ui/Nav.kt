@@ -121,15 +121,12 @@ fun ShiftWakeNavHost(graph: AppGraph, modifier: Modifier = Modifier, nav: NavHos
                     AppearanceSetting(themeMode) { graph.setThemeMode(it) }
                     Button(onClick = { nav.navigate(Routes.SETTINGS_SHIFT_TYPES) }, modifier = Modifier.fillMaxWidth()) { Text("Shift types") }
                     Button(onClick = { nav.navigate(Routes.SETTINGS_CYCLE) }, modifier = Modifier.fillMaxWidth()) { Text("Cycle") }
-                    var skipHolidays by remember { mutableStateOf(graph.skipHolidays()) }
-                    SkipHolidaysSwitch(skipHolidays) { skipHolidays = it; graph.setSkipHolidays(it) }
-                    var backup by remember { mutableStateOf(graph.clockBackup.enabled()) }
-                    var unsupported by remember { mutableStateOf(graph.clockBackup.unsupported()) }
-                    ClockBackupSwitch(backup, unsupported) {
-                        backup = it
-                        graph.clockBackup.setEnabled(it)
-                        unsupported = graph.clockBackup.unsupported()
-                    }
+                    // Driven by the stored settings, so the screen follows a restore made while it is open.
+                    val skipHolidays by graph.skipHolidaysFlow.collectAsState(graph.skipHolidays())
+                    SkipHolidaysSwitch(skipHolidays) { graph.setSkipHolidays(it) }
+                    val backup by graph.clockBackupStore.enabledFlow.collectAsState(graph.clockBackup.enabled())
+                    val unsupported by graph.clockBackupStore.unsupportedFlow.collectAsState(graph.clockBackup.unsupported())
+                    ClockBackupSwitch(backup, unsupported) { graph.clockBackup.setEnabled(it) }
                     PaySettingsSection(graph.payPrefs)
                     Button(onClick = { nav.navigate(Routes.PAY) }, modifier = Modifier.fillMaxWidth()) { Text("Hours & pay") }
                     Button(onClick = { nav.navigate(Routes.STATS) }, modifier = Modifier.fillMaxWidth()) { Text("Stats") }

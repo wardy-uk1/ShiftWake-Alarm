@@ -59,12 +59,15 @@ class NextAlarmNotifier(
         }
     }
 
-    /** A loud notification: no alarm can be registered until exact alarms are allowed again. */
-    fun showAlarmProblem() {
+    /**
+     * A loud notification. By default: no alarm can be registered until exact alarms are allowed again.
+     * With [rescheduleFailed]: the next alarm couldn't be planned after one rang (the app must be opened).
+     */
+    fun showAlarmProblem(rescheduleFailed: Boolean = false) {
         if (!canPostNotifications()) return
         val channel = NotificationChannel(PROBLEM_CHANNEL_ID, "Alarm problems", NotificationManager.IMPORTANCE_HIGH)
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        val target = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val target = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !rescheduleFailed) {
             Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
         } else {
             Intent(context, MainActivity::class.java)
@@ -74,8 +77,8 @@ class NextAlarmNotifier(
         )
         val notification = NotificationCompat.Builder(context, PROBLEM_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("Alarms are OFF")
-            .setContentText("Allow Alarms & reminders for ShiftWake")
+            .setContentTitle(if (rescheduleFailed) "Alarms may be OFF" else "Alarms are OFF")
+            .setContentText(if (rescheduleFailed) "Open ShiftWake" else "Allow Alarms & reminders for ShiftWake")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ERROR)
             .setContentIntent(open)

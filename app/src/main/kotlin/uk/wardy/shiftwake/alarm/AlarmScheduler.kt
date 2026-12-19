@@ -14,6 +14,7 @@ import uk.wardy.shiftwake.widget.WidgetUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Clock
@@ -70,40 +71,44 @@ class AlarmScheduler(
         val planned = nextAlarm(resolver, now.atZone(zone), zone, skipHolidays = skip)
         val soon = now.plusSeconds(MISSED_SNOOZE_DELAY_SECONDS)
 
-        val candidates = buildList {
-            // A snooze already in the past (phone was off) still rings, almost immediately.
-            snoozes.get()?.let { s ->
-                val name = resolver.resolveDay(s.shiftDate).shifts
-                    .firstOrNull { it.start == s.shiftStart }?.type?.name ?: "Shift"
-                add(CachedAlarm(maxOf(s.at, soon), s.shiftDate, s.shiftStart, s.snoozeCount, name))
-            }
-            // An alarm that was due within the last two hours but never fired (phone off) still rings.
-            // A catch-up already registered keeps its trigger time, so back-to-back reschedules agree.
-            cache.load()?.let { c ->
-                val nowHoliday = skip && resolver.resolveDay(c.shiftDate).holiday != null
-                if (!nowHoliday && !c.fired && !c.originalTriggerAt.isAfter(now) && c.originalTriggerAt.isAfter(now.minus(MISSED_WINDOW))) {
-                    add(c.copy(triggerAt = if (c.triggerAt.isAfter(now)) c.triggerAt else soon))
+        // Decide and write under the cache lock, so a fire marked meanwhile can't be overwritten unfired.
+        val result: CachedAlarm? = synchronized(PlannedCache.LOCK) {
+            val candidates = buildList {
+                // A snooze already in the past (phone was off) still rings, almost immediately.
+                snoozes.get()?.let { s ->
+                    val name = resolver.resolveDay(s.shiftDate).shifts
+                        .firstOrNull { it.start == s.shiftStart }?.type?.name ?: "Shift"
+                    add(CachedAlarm(maxOf(s.at, soon), s.shiftDate, s.shiftStart, s.snoozeCount, name))
+                }
+                // An alarm that was due within the last two hours but never fired (phone off) still rings.
+                // A catch-up already registered keeps its trigger time, so back-to-back reschedules agree.
+                cache.load()?.let { c ->
+                    val nowHoliday = skip && resolver.resolveDay(c.shiftDate).holiday != null
+                    if (!nowHoliday && !c.fired && !c.originalTriggerAt.isAfter(now) && c.originalTriggerAt.isAfter(now.minus(MISSED_WINDOW))) {
+                        add(c.copy(triggerAt = if (c.triggerAt.isAfter(now)) c.triggerAt else soon))
+                    }
+                }
+                planned?.let {
+                    add(CachedAlarm(it.triggerAt.toInstant(), it.shift.date, it.shift.start, 0, it.shift.type.name))
                 }
             }
-            planned?.let {
-                add(CachedAlarm(it.triggerAt.toInstant(), it.shift.date, it.shift.start, 0, it.shift.type.name))
-            }
-        }
-        val chosen = candidates.minByOrNull { it.triggerAt }
+            val chosen = candidates.minByOrNull { it.triggerAt }
 
-        var result: CachedAlarm? = null
-        if (chosen == null) {
-            cancel()
-            notifier?.clearAlarmProblem()
-        } else if (canScheduleExact() && register(chosen)) {
-            result = chosen
-            notifier?.clearAlarmProblem()
-        } else {
-            Log.e(TAG, "Exact alarms not permitted; alarm NOT scheduled")
-            cancel()
-            notifier?.showAlarmProblem()
+            var registeredNow: CachedAlarm? = null
+            if (chosen == null) {
+                cancel()
+                notifier?.clearAlarmProblem()
+            } else if (canScheduleExact() && register(chosen)) {
+                registeredNow = chosen
+                notifier?.clearAlarmProblem()
+            } else {
+                Log.e(TAG, "Exact alarms not permitted; alarm NOT scheduled")
+                cancel()
+                notifier?.showAlarmProblem()
+            }
+            cache.save(registeredNow)
+            registeredNow
         }
-        cache.save(result)
         _registered.value = result
         notifier?.show(result)
         _settled.value = true
@@ -128,42 +133,79 @@ class AlarmScheduler(
         }
     }
 
-    /** Marks the cached alarm as fired so no later reschedule treats it as missed. */
-    suspend fun markFired() = mutex.withLock {
-        cache.load()?.let { cache.save(it.copy(fired = true)) }
+    /** What [claimFire] found in the cache for a firing alarm. */
+    data class FireClaim(
+        /** The cached entry for this alarm had already fired: it must not ring again. */
+        val duplicate: Boolean,
+        /** The cached shift type name, if the cache holds this alarm. */
+        val label: String?,
+    )
+
+    /**
+     * Called synchronously the moment an alarm fires, before it rings or any coroutine starts: marks the cached
+     * entry for [id] fired (committed to disk) so no racing reschedule or cache restore can register it again as
+     * missed. A cache holding a different alarm is left alone (and the alarm rings: never miss one).
+     */
+    fun claimFire(id: FireId): FireClaim {
+        val claim = synchronized(PlannedCache.LOCK) {
+            val cached = cache.load()?.takeIf { it.isFor(id) } ?: return FireClaim(duplicate = false, label = null)
+            if (!cached.fired) cache.save(cached.copy(fired = true))
+            FireClaim(duplicate = cached.fired, label = cached.label)
+        }
         // A fired alarm is no longer held by AlarmManager, so it must not linger as "registered" (or on the widget).
-        _registered.value = null
+        if (!claim.duplicate) {
+            _registered.update { if (it?.isFor(id) == true) null else it }
+            widget.update()
+        }
+        return claim
+    }
+
+    /**
+     * Marks the cached alarm as fired so no later reschedule treats it as missed: only the entry for [id] when
+     * given (idempotent after [claimFire]), otherwise whatever is cached.
+     */
+    suspend fun markFired(id: FireId? = null) = mutex.withLock {
+        synchronized(PlannedCache.LOCK) {
+            cache.load()?.takeIf { id == null || it.isFor(id) }?.let { if (!it.fired) cache.save(it.copy(fired = true)) }
+        }
+        // A fired alarm is no longer held by AlarmManager, so it must not linger as "registered" (or on the widget).
+        _registered.update { if (id == null || it?.isFor(id) == true) null else it }
         widget.update()
     }
 
     /**
-     * Restores the cached alarm without touching the database (used before first unlock after boot).
-     * A cached alarm that passed within the last two hours rings in 5 seconds unless it already fired;
-     * older ones are ignored.
+     * Restores the cached alarm without touching the database (used before first unlock after boot, and when a
+     * reschedule fails). A cached alarm that passed within the last two hours rings in 5 seconds unless it
+     * already fired; older ones are ignored. When nothing is restored any registration is cancelled, so no stale
+     * one (such as an earlier catch-up) remains. Serialised with [reschedule]; returns what was registered.
      */
-    fun scheduleFromCache() {
+    suspend fun scheduleFromCache(): CachedAlarm? = mutex.withLock {
         var restored: CachedAlarm? = null
         try {
-            restored = restoreFromCache()
+            restored = synchronized(PlannedCache.LOCK) { restoreFromCache() }
         } finally {
             _registered.value = restored
             _settled.value = true
             widget.update()
         }
+        restored
     }
 
     /** Registers the cached alarm if still relevant; returns what was actually registered (null if nothing). */
     private fun restoreFromCache(): CachedAlarm? {
-        val cached = cache.load() ?: return null
+        val cached = cache.load()
         val now = clock.instant()
         val at = when {
+            cached == null -> null
             cached.triggerAt.isAfter(now) -> cached.triggerAt
             !cached.fired && cached.originalTriggerAt.isAfter(now.minus(MISSED_WINDOW)) ->
                 now.plusSeconds(MISSED_SNOOZE_DELAY_SECONDS)
-            else -> return null
+            else -> null
         }
-        val alarm = cached.copy(triggerAt = at)
-        return alarm.takeIf { register(it) }
+        val alarm = at?.let { cached?.copy(triggerAt = it) }
+        if (alarm != null && register(alarm)) return alarm
+        cancel()
+        return null
     }
 
     private fun register(alarm: CachedAlarm): Boolean {

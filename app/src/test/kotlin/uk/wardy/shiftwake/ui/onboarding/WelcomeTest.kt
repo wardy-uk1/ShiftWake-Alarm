@@ -13,11 +13,13 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import uk.wardy.shiftwake.MainDispatcherRule
 import uk.wardy.shiftwake.ShiftWakeApp
 import uk.wardy.shiftwake.TestShiftWakeApp
 import uk.wardy.shiftwake.ui.ShiftWakeNavHost
@@ -30,20 +32,28 @@ import java.time.LocalDate
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestShiftWakeApp::class)
 class WelcomeTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val main = MainDispatcherRule()
+
+    @get:Rule(order = 1)
     val rule = createComposeRule()
 
     private val context: Application get() = ApplicationProvider.getApplicationContext()
     private val graph get() = (context as ShiftWakeApp).graph
 
-    private fun onboardingVm() = OnboardingViewModel(
-        graph.repository, graph.settings, graph.clock, graph.zone, graph.sounds,
-    )
+    @Before
+    fun setUp() {
+        main.onFinished { graph.db.close() } // registered first, so it runs after the ViewModels are cancelled
+    }
 
-    private fun backupVm(bytes: () -> ByteArray) = BackupViewModel(
+    private fun onboardingVm() = main.track(OnboardingViewModel(
+        graph.repository, graph.settings, graph.clock, graph.zone, graph.sounds,
+    ))
+
+    private fun backupVm(bytes: () -> ByteArray) = main.track(BackupViewModel(
         graph.backupWriter, graph.backupRestorer, graph.settings, graph.zone, { LocalDate.of(2026, 12, 19) },
         openIn = { ByteArrayInputStream(bytes()) }, openOut = { null },
-    )
+    ))
 
     private fun exportBackup(): ByteArray {
         val out = ByteArrayOutputStream()

@@ -1,6 +1,8 @@
 package uk.wardy.shiftwake.backup
 
 import android.content.Context
+import kotlinx.coroutines.flow.Flow
+import uk.wardy.shiftwake.observe
 import java.time.Instant
 
 /** Backup state in device-protected prefs, so it is readable before first unlock (e.g. from the ring screen). */
@@ -17,6 +19,12 @@ class ClockBackupStore(context: Context) {
     var unsupported: Boolean
         get() = prefs.getBoolean(KEY_UNSUPPORTED, false)
         set(value) = prefs.edit().putBoolean(KEY_UNSUPPORTED, value).apply()
+
+    /** Emits [enabled] now and after every change (including a restore). */
+    val enabledFlow: Flow<Boolean> = prefs.observe(KEY_ENABLED) { enabled }
+
+    /** Emits [unsupported] now and after every change. */
+    val unsupportedFlow: Flow<Boolean> = prefs.observe(KEY_UNSUPPORTED) { unsupported }
 
     var record: BackupRecord?
         get() = if (!prefs.contains(KEY_INSTANT)) null else BackupRecord(

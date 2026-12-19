@@ -21,33 +21,37 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 
     /**
-     * Clears the snooze if this alarm is that snooze (before rescheduling, or the past snooze would be
-     * re-registered), starts the ringing service, then re-plans.
+     * First marks the alarm fired in the cache, synchronously (so a start-up reschedule racing this fire can't
+     * re-register it as a missed alarm), and ignores a duplicate fire of an alarm that already rang. Then clears
+     * the snooze if this alarm is that snooze (before rescheduling, or the past snooze would be re-registered),
+     * starts the ringing service and re-plans.
      */
     internal fun onFire(context: Context, intent: Intent): Job {
         val graph = (context.applicationContext as ShiftWakeApp).graph
         val dateDay = intent.getLongExtra(AlarmScheduler.EXTRA_SHIFT_DATE, -1)
         val startSecond = intent.getIntExtra(AlarmScheduler.EXTRA_SHIFT_START_SECOND, -1)
         val count = intent.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_COUNT, 0)
+        val id = FireId(dateDay, startSecond, count)
         Log.i(TAG, "Alarm fired: shiftDate=$dateDay")
 
+        val claim = graph.scheduler.claimFire(id)
+        if (claim.duplicate) {
+            Log.w(TAG, "This alarm already rang; not ringing again")
+            return graph.requestReschedule()
+        }
         graph.snoozes.get()?.let {
             if (it.shiftDate.toEpochDay() == dateDay && it.shiftStart.toSecondOfDay() == startSecond) {
                 graph.snoozes.clear()
             }
         }
-        // Read the label now: the reschedule below replaces the cache entry with the next alarm.
-        val label = PlannedCache(context).load()
-            ?.takeIf { it.shiftDate.toEpochDay() == dateDay && it.shiftStart.toSecondOfDay() == startSecond }
-            ?.label
         try {
             ContextCompat.startForegroundService(
-                context, RingService.startIntent(context, dateDay, startSecond, count, label),
+                context, RingService.startIntent(context, dateDay, startSecond, count, claim.label),
             )
         } catch (e: Exception) {
             Log.e(TAG, "Could not start ringing service", e)
         }
-        return graph.requestReschedule(afterFire = true)
+        return graph.requestReschedule(afterFire = id)
     }
 
     private companion object {
