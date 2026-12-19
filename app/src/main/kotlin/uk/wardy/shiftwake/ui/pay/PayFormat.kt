@@ -1,7 +1,6 @@
 package uk.wardy.shiftwake.ui.pay
 
 import java.math.BigDecimal
-import java.math.RoundingMode
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
@@ -18,19 +17,21 @@ fun formatPence(pence: Long): String =
 /** Plain pounds for a text field: "12.5" becomes "12.50". */
 fun penceToField(pence: Long): String = BigDecimal(pence).movePointLeft(2).setScale(2).toPlainString()
 
+private val POUNDS = Regex("""^£?\s*(\d{1,3}(?:\.\d{1,2})?)$""")
+private val MULTIPLIER = Regex("""^\d(?:\.\d{1,2})?$""")
+
 /**
- * Parses pounds typed as "12", "12.5" or "12.50" into pence. Null for blank or invalid input or one that
- * is outside 0 to 999.99 (or has more than two decimals).
+ * Parses pounds typed as "12", "12.5", "12.50" or "£12.50" into pence. Null for anything else: blank, signs,
+ * exponents, more than 3 whole digits or 2 decimals. Zero is returned as 0 (callers treat it as not set).
  */
 fun parsePoundsToPence(text: String): Long? {
-    val value = text.trim().toBigDecimalOrNull() ?: return null
-    if (value.scale() > 2 || value.signum() < 0) return null
-    val pence = value.movePointRight(2).setScale(0, RoundingMode.UNNECESSARY).longValueExact()
-    return pence.takeIf { it <= MAX_RATE_PENCE }
+    val digits = POUNDS.matchEntire(text.trim())?.groupValues?.get(1) ?: return null
+    return BigDecimal(digits).movePointRight(2).longValueExact()
 }
 
 /** Parses an overtime multiplier of 1.0 to 3.0 (up to two decimals), else null. */
 fun parseMultiplier(text: String): BigDecimal? {
-    val value = text.trim().toBigDecimalOrNull() ?: return null
-    return value.takeIf { it.scale() <= 2 && it >= BigDecimal.ONE && it <= BigDecimal(3) }
+    val t = text.trim()
+    if (!MULTIPLIER.matches(t)) return null
+    return BigDecimal(t).takeIf { it >= BigDecimal.ONE && it <= BigDecimal(3) }
 }

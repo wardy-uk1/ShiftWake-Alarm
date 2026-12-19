@@ -79,4 +79,21 @@ class ShiftTypeEditorTest {
         rule.onNodeWithText("Save").performScrollTo().performClick()
         rule.waitUntil(5_000) { runBlocking { repo.observeShiftTypes().first().first { it.name == "Early" }.unpaidBreakMinutes } == 35 }
     }
+
+    @Test
+    fun unpaidBreakHiddenForNonWorkingTypes() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val vm = OnboardingViewModel(
+            repo, context.getSharedPreferences("editor-test", 0), Clock.fixed(TestShiftWakeApp.TEST_NOW, ZoneOffset.UTC),
+            ZoneId.of("Europe/London"), SoundStore(context),
+        )
+        val off = runBlocking { repo.observeShiftTypes().first().first { it.name == "Off" } }
+        rule.setContent {
+            ShiftWakeTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) { ShiftTypeEditor(off, vm, onClose = {}) }
+            }
+        }
+        rule.onNodeWithText("Alarm before shift").assertExists()
+        rule.onNodeWithText("Unpaid break").assertDoesNotExist()
+    }
 }

@@ -168,10 +168,12 @@ fun ShiftTypeEditor(
             display = { "$it min" }, onChange = { offset = it },
         )
 
-        Stepper(
-            label = "Unpaid break", value = unpaidBreak, range = 0..120, step = 5,
-            display = { "$it min" }, onChange = { unpaidBreak = it },
-        )
+        if (initial.isWorking) {
+            Stepper(
+                label = "Unpaid break", value = unpaidBreak, range = 0..120, step = 5,
+                display = { "$it min" }, onChange = { unpaidBreak = it },
+            )
+        }
 
         Text("Sound", style = MaterialTheme.typography.titleMedium)
         Text(soundLabel(context, sound, vm), color = MaterialTheme.colorScheme.onSurfaceVariant)

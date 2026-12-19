@@ -90,11 +90,84 @@ class PayTest {
         assertEquals(PaySettings(null, OvertimeMode.MULTIPLIER, BigDecimal("1.5"), null), store.load())
         store.save(PaySettings(1250, OvertimeMode.FIXED, BigDecimal("2.0"), 1875))
         assertEquals(1250L, prefs.getLong("pay_hourly_pence", -1))
+        assertEquals("FIXED", prefs.getString("pay_overtime_mode", null))
+        assertEquals("2.0", prefs.getString("pay_overtime_multiplier", null))
+        assertEquals(1875L, prefs.getLong("pay_overtime_pence", -1))
         assertEquals(PaySettings(1250, OvertimeMode.FIXED, BigDecimal("2.0"), 1875), PayPrefs(prefs).load())
         // Clearing the rate removes the key.
         store.save(PaySettings(null, OvertimeMode.SAME, BigDecimal("1.5"), null))
         assertFalse(prefs.contains("pay_hourly_pence"))
         assertEquals(OvertimeMode.SAME, PayPrefs(prefs).load().overtimeMode)
+    }
+
+    @Test
+    fun hugeDigitsRejectedNoCrash() {
+        assertEquals(null, parsePoundsToPence("9".repeat(40)))
+        assertEquals(null, parsePoundsToPence("9".repeat(25) + ".99"))
+        assertEquals(null, parseMultiplier("9".repeat(40)))
+    }
+
+    @Test
+    fun exponentRejected() {
+        assertEquals(null, parsePoundsToPence("1E30"))
+        assertEquals(null, parsePoundsToPence("1e2"))
+        assertEquals(null, parsePoundsToPence("+12"))
+        assertEquals(null, parseMultiplier("1E0"))
+    }
+
+    @Test
+    fun poundSignAccepted() {
+        assertEquals(1250L, parsePoundsToPence("£12.50"))
+        assertEquals(1250L, parsePoundsToPence(" £ 12.5 "))
+        assertEquals(null, parsePoundsToPence("££12"))
+    }
+
+    @Test
+    fun zeroRateTreatedAsUnset() {
+        PayPrefs(prefs).save(PaySettings(0, OvertimeMode.MULTIPLIER, BigDecimal("1.5"), null))
+        assertFalse(prefs.contains("pay_hourly_pence"))
+        assertEquals(null, PayPrefs(prefs).load().hourlyRatePence)
+        // An already-stored 0 also loads as not set.
+        prefs.edit().putLong("pay_hourly_pence", 0).commit()
+        assertEquals(null, PayPrefs(prefs).load().hourlyRatePence)
+        fakeRota()
+        rule.setContent { ShiftWakeTheme { PayScreen(vm(), onBack = {}, onSettings = {}) } }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTextCount("Hours: 108h 15m (incl. 7h 30m overtime)") > 0 }
+        rule.onNodeWithText("Set your hourly rate in Settings to see pay").assertIsDisplayed()
+    }
+
+    @Test
+    fun summaryUpdatesWhenRateChanges() {
+        fakeRota()
+        val vm = vm()
+        rule.setContent { ShiftWakeTheme { PayScreen(vm, onBack = {}, onSettings = {}) } }
+        rule.waitUntil(5_000) { vm.summary.value != null }
+        assertEquals(null, vm.summary.value?.totalPayPence)
+        PayPrefs(prefs).save(PaySettings(1250, OvertimeMode.MULTIPLIER, BigDecimal("1.5"), null))
+        rule.waitUntil(5_000) { vm.summary.value?.totalPayPence == 140001L }
+        rule.onNodeWithText("Pay: £1,259.38 normal + £140.63 overtime = £1,400.01").assertIsDisplayed()
+    }
+
+    @Test
+    fun twoSameCodeOvertimeShiftsRender() {
+        runBlocking {
+            val late = repo.observeShiftTypes().first().first { it.name == "Late" }
+            repeat(2) {
+                repo.setOverride(DayOverride(LocalDate.of(2026, 12, 5), OverrideKind.OVERTIME, late.id, null, null, null, Source.MANUAL))
+            }
+        }
+        PayPrefs(prefs).save(PaySettings(1250, OvertimeMode.MULTIPLIER, BigDecimal("1.5"), null))
+        rule.setContent { ShiftWakeTheme { PayScreen(vm(), onBack = {}, onSettings = {}) } }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTextCount("+L") == 2 }
+    }
+
+    @Test
+    fun payScreenFixedOvertimeWithoutRatePrompts() {
+        fakeRota()
+        PayPrefs(prefs).save(PaySettings(1250, OvertimeMode.FIXED, BigDecimal("1.5"), null))
+        rule.setContent { ShiftWakeTheme { PayScreen(vm(), onBack = {}, onSettings = {}) } }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTextCount("Set your overtime rate in Settings") > 0 }
+        rule.onNodeWithText("Set your hourly rate in Settings to see pay").assertDoesNotExist()
     }
 
     @Test
@@ -117,10 +190,10 @@ class PayTest {
         fakeRota()
         PayPrefs(prefs).save(PaySettings(1250, OvertimeMode.MULTIPLIER, BigDecimal("1.5"), null))
         rule.setContent { ShiftWakeTheme { PayScreen(vm(), onBack = {}, onSettings = {}) } }
-        rule.waitUntil(5_000) { rule.onAllNodesWithTextCount("Hours: 100h 45m") > 0 }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTextCount("Hours: 108h 15m (incl. 7h 30m overtime)") > 0 }
         rule.onNodeWithText("December 2026").assertIsDisplayed()
-        rule.onNodeWithText("Hours: 100h 45m").assertIsDisplayed()
-        rule.onNodeWithText("Overtime: 7h 30m").assertIsDisplayed()
+        rule.onNodeWithText("Hours: 108h 15m (incl. 7h 30m overtime)").assertIsDisplayed()
+        rule.onNodeWithText("Overtime:", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Pay: £1,259.38 normal + £140.63 overtime = £1,400.01").assertIsDisplayed()
         // The month switcher moves to January, which has no shifts.
         rule.onNodeWithText("Next ›").performClick()
@@ -133,9 +206,8 @@ class PayTest {
         fakeRota()
         var openedSettings = false
         rule.setContent { ShiftWakeTheme { PayScreen(vm(), onBack = {}, onSettings = { openedSettings = true }) } }
-        rule.waitUntil(5_000) { rule.onAllNodesWithTextCount("Hours: 100h 45m") > 0 }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTextCount("Hours: 108h 15m (incl. 7h 30m overtime)") > 0 }
         rule.onNodeWithText("Set your hourly rate in Settings to see pay").assertIsDisplayed()
-        rule.onNodeWithText("Overtime: 7h 30m").assertIsDisplayed()
         rule.onNodeWithText("Open settings").performClick()
         assertEquals(true, openedSettings)
     }

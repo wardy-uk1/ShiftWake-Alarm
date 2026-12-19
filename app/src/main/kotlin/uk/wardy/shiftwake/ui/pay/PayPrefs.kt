@@ -1,6 +1,9 @@
 package uk.wardy.shiftwake.ui.pay
 
 import android.content.SharedPreferences
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import uk.wardy.shiftwake.core.pay.OvertimeMode
 import uk.wardy.shiftwake.core.pay.PaySettings
 import java.math.BigDecimal
@@ -16,7 +19,7 @@ val DEFAULT_OVERTIME_MULTIPLIER = BigDecimal("1.5")
 class PayPrefs(private val prefs: SharedPreferences) {
     fun load(): PaySettings = try {
         PaySettings(
-            hourlyRatePence = prefs.takeIf { it.contains(PREF_PAY_HOURLY_PENCE) }?.getLong(PREF_PAY_HOURLY_PENCE, 0),
+            hourlyRatePence = prefs.takeIf { it.contains(PREF_PAY_HOURLY_PENCE) }?.getLong(PREF_PAY_HOURLY_PENCE, 0)?.takeIf { it > 0 },
             overtimeMode = prefs.getString(PREF_PAY_OVERTIME_MODE, null)
                 ?.let { stored -> OvertimeMode.entries.firstOrNull { it.name == stored } } ?: OvertimeMode.MULTIPLIER,
             overtimeMultiplier = prefs.getString(PREF_PAY_OVERTIME_MULTIPLIER, null)?.toBigDecimalOrNull()
@@ -27,9 +30,19 @@ class PayPrefs(private val prefs: SharedPreferences) {
         PaySettings(null, OvertimeMode.MULTIPLIER, DEFAULT_OVERTIME_MULTIPLIER, null)
     }
 
+    /** Emits the pay settings now and after every change to them. */
+    val flow: Flow<PaySettings> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key.startsWith("pay_")) trySend(load())
+        }
+        trySend(load())
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     fun save(s: PaySettings) {
         prefs.edit().apply {
-            s.hourlyRatePence.let { if (it == null) remove(PREF_PAY_HOURLY_PENCE) else putLong(PREF_PAY_HOURLY_PENCE, it) }
+            s.hourlyRatePence.let { if (it == null || it <= 0) remove(PREF_PAY_HOURLY_PENCE) else putLong(PREF_PAY_HOURLY_PENCE, it) }
             putString(PREF_PAY_OVERTIME_MODE, s.overtimeMode.name)
             putString(PREF_PAY_OVERTIME_MULTIPLIER, s.overtimeMultiplier.toPlainString())
             s.overtimeRatePence.let { if (it == null) remove(PREF_PAY_OVERTIME_PENCE) else putLong(PREF_PAY_OVERTIME_PENCE, it) }

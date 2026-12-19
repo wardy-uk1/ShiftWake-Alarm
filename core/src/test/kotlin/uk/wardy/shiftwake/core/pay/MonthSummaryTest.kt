@@ -147,4 +147,30 @@ class MonthSummaryTest {
         assertEquals(210L, s.overtimeMinutes) // 4 h - 30 min
         assertEquals(mapOf("C" to 1), s.counts)
     }
+
+    @Test
+    fun fixedOvertimeWithoutRateGivesNullOvertimeAndTotal() {
+        val s = monthSummary(resolver(mixed), dec, PaySettings(1250, OvertimeMode.FIXED, BigDecimal("1.5"), null), zone)
+        assertEquals(9688L, s.normalPayPence)
+        assertNull(s.overtimePayPence)
+        assertNull(s.totalPayPence)
+        assertNull(s.days.single { it.isOvertime }.payPence)
+        assertEquals(9688L, s.days.single { !it.isOvertime }.payPence)
+        // No overtime worked: nothing is missing.
+        val none = monthSummary(resolver(listOf(swap(d(1), 1))), dec, PaySettings(1250, OvertimeMode.FIXED, BigDecimal("1.5"), null), zone)
+        assertEquals(0L, none.overtimePayPence)
+        assertEquals(9688L, none.totalPayPence)
+    }
+
+    @Test
+    fun rowsSumToTotals() {
+        val overrides = (1..13).map { swap(d(it), 1) } + overtime(d(14), 2)
+        val s = monthSummary(resolver(overrides), dec, rate, zone)
+        assertEquals(125938L, s.normalPayPence)
+        assertEquals(s.normalPayPence, s.days.filter { !it.isOvertime }.sumOf { it.payPence!! })
+        assertEquals(s.overtimePayPence, s.days.filter { it.isOvertime }.sumOf { it.payPence!! })
+        // Largest remainder: every row is 96.87 or 96.88, and the first 7 (equal remainders) get the extra penny.
+        assertEquals(listOf(9688L, 9688L, 9688L, 9688L, 9688L, 9688L, 9688L, 9687L, 9687L, 9687L, 9687L, 9687L, 9687L),
+            s.days.filter { !it.isOvertime }.map { it.payPence })
+    }
 }

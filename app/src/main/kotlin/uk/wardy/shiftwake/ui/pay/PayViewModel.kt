@@ -44,8 +44,8 @@ class PayViewModel(
     val range: ClosedRange<YearMonth> = first..last
 
     /** Null until the first calculation. */
-    val summary: StateFlow<MonthSummary?> = combine(repo.observeResolver(), _month) { resolver, ym ->
-        monthSummary(resolver, ym, prefs.load(), zone)
+    val summary: StateFlow<MonthSummary?> = combine(repo.observeResolver(), _month, prefs.flow) { resolver, ym, settings ->
+        monthSummary(resolver, ym, settings, zone)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private fun move(by: Long) {

@@ -88,7 +88,7 @@ fun PaySettingsSection(prefs: PayPrefs) {
                     singleLine = true,
                     label = { Text("Overtime rate (£ per hour)") },
                     isError = !fixedOk,
-                    supportingText = { Text(if (fixedOk) "Empty uses your normal rate" else "Enter an amount from 0 to 999.99") },
+                    supportingText = { Text(if (fixedOk) "Required for fixed overtime" else "Enter an amount from 0 to 999.99") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
                 )

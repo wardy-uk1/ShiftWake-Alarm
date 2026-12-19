@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +52,7 @@ fun PayScreen(vm: PayViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
                 Text("No worked shifts this month", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(s.days, key = { "${it.date}-${it.shiftCode}-${it.isOvertime}" }) { DayRow(it) }
+                    itemsIndexed(s.days, key = { i, d -> "${d.date}-$i" }) { _, d -> DayRow(d) }
                 }
             }
         }
@@ -63,15 +63,22 @@ fun PayScreen(vm: PayViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
 private fun SummaryCard(s: MonthSummary, onSettings: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Hours: ${formatMinutes(s.normalMinutes)}", style = MaterialTheme.typography.titleMedium)
-            Text("Overtime: ${formatMinutes(s.overtimeMinutes)}", style = MaterialTheme.typography.titleMedium)
-            val total = s.totalPayPence
-            if (total == null) {
+            val total = s.normalMinutes + s.overtimeMinutes
+            val hours = "Hours: ${formatMinutes(total)}" +
+                if (s.overtimeMinutes > 0) " (incl. ${formatMinutes(s.overtimeMinutes)} overtime)" else ""
+            Text(hours, style = MaterialTheme.typography.titleMedium)
+            val pay = s.totalPayPence
+            val normalPay = s.normalPayPence
+            if (normalPay == null) {
                 Text("Set your hourly rate in Settings to see pay", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = onSettings) { Text("Open settings") }
+            } else if (pay == null) {
+                Text("Pay: ${formatPence(normalPay)} normal", style = MaterialTheme.typography.titleMedium)
+                Text("Set your overtime rate in Settings", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = onSettings) { Text("Open settings") }
             } else {
                 Text(
-                    "Pay: ${formatPence(s.normalPayPence ?: 0)} normal + ${formatPence(s.overtimePayPence ?: 0)} overtime = ${formatPence(total)}",
+                    "Pay: ${formatPence(normalPay)} normal + ${formatPence(s.overtimePayPence ?: 0)} overtime = ${formatPence(pay)}",
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
