@@ -10,6 +10,7 @@ import android.util.Log
 import uk.wardy.shiftwake.MainActivity
 import uk.wardy.shiftwake.core.alarm.nextAlarm
 import uk.wardy.shiftwake.data.RotaRepository
+import uk.wardy.shiftwake.widget.WidgetUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +34,7 @@ class AlarmScheduler(
     private val zone: ZoneId,
     private val notifier: NextAlarmNotifier? = null,
     private val cache: PlannedCache = PlannedCache(context),
+    private val widget: WidgetUpdater = WidgetUpdater.None,
 ) {
     private val mutex = Mutex()
     // Seeded from the cache (unfired entries only) so a cold start shows the last registered alarm.
@@ -97,6 +99,7 @@ class AlarmScheduler(
         _registered.value = result
         notifier?.show(result)
         _settled.value = true
+        widget.update()
         result
     }
 
@@ -112,6 +115,7 @@ class AlarmScheduler(
                 _registered.value = alarm
                 notifier?.show(alarm)
                 _settled.value = true
+                widget.update()
             }
         }
     }
@@ -144,7 +148,10 @@ class AlarmScheduler(
             else -> return
         }
         val alarm = cached.copy(triggerAt = at)
-        if (register(alarm)) _registered.value = alarm
+        if (register(alarm)) {
+            _registered.value = alarm
+            widget.update()
+        }
     }
 
     private fun register(alarm: CachedAlarm): Boolean {

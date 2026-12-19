@@ -64,6 +64,8 @@ dependencies {
     // Bundled on-device model (no Play services download, no network).
     implementation(libs.mlkit.text.recognition)
     implementation(libs.pdfbox.android)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
 
     testImplementation(libs.junit4)
     testImplementation(platform(libs.androidx.compose.bom))

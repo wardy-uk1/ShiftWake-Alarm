@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">ShiftWake Alarm</string>
+    <string name="widget_description">Next alarm and shift at a glance</string>
 </resources>

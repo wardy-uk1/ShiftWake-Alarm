@@ -21,6 +21,8 @@ import uk.wardy.shiftwake.importer.DataStoreColumnMaps
 import uk.wardy.shiftwake.importer.ImportSources
 import uk.wardy.shiftwake.data.ShiftWakeDb
 import uk.wardy.shiftwake.ui.onboarding.SoundStore
+import uk.wardy.shiftwake.widget.GlanceWidgetUpdater
+import uk.wardy.shiftwake.widget.MidnightReceiver
 import java.time.Clock
 import java.time.ZoneId
 
@@ -41,13 +43,14 @@ class AppGraph(
     val sounds: SoundStore by lazy { SoundStore(context) }
     val snoozes: SnoozeStore by lazy { SnoozeStore(context) }
     val scheduler: AlarmScheduler by lazy {
-        AlarmScheduler(context, repository, snoozes, clock, zone, NextAlarmNotifier(context, zone))
+        AlarmScheduler(context, repository, snoozes, clock, zone, NextAlarmNotifier(context, zone), widget = GlanceWidgetUpdater(context))
     }
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** Reschedules once now and again after every rota change. Call once from Application.onCreate. */
+    /** Arms the midnight widget refresh, reschedules once now and again after every rota change. Call once from Application.onCreate. */
     fun start() {
+        MidnightReceiver.arm(context, clock, zone)
         requestReschedule()
         appScope.launch { repository.changes.collect { requestReschedule() } }
         appScope.launch { sweepSounds() }
