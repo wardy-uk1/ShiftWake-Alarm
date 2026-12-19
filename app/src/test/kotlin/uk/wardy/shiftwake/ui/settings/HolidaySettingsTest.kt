@@ -61,7 +61,8 @@ class HolidaySettingsTest {
             graph.repository.setCycle(Cycle(LocalDate.of(2026, 12, 19), listOf(early)))
             graph.repository.upsertHoliday(Holiday(0, LocalDate.of(2026, 12, 19), LocalDate.of(2026, 12, 19), null))
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            val triggers = { shadowOf(alarmManager).scheduledAlarms.map { it.triggerAtMs } }
+            // Only the setAlarmClock alarm (it has a show intent), not the inexact backup-check alarm.
+            val triggers = { shadowOf(alarmManager).scheduledAlarms.filter { it.showIntent != null }.map { it.triggerAtMs } }
 
             graph.requestReschedule().join()
             assertEquals(listOf(Instant.parse("2026-12-20T04:00:00Z").toEpochMilli()), triggers())

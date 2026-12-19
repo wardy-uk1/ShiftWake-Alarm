@@ -87,6 +87,32 @@ class NextAlarmNotifier(
         }
     }
 
+    /** A silent nudge: Android only lets the visible app set the Clock-app backup alarm. */
+    fun showBackupPrompt() {
+        if (!canPostNotifications()) return
+        ensureChannel()
+        val open = PendingIntent.getActivity(
+            context, 2, Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("Tap to set your backup alarm in Clock")
+            .setSilent(true)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(open)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(BACKUP_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    fun clearBackupPrompt() {
+        NotificationManagerCompat.from(context).cancel(BACKUP_NOTIFICATION_ID)
+    }
+
     fun clearAlarmProblem() {
         NotificationManagerCompat.from(context).cancel(PROBLEM_NOTIFICATION_ID)
     }
@@ -106,5 +132,6 @@ class NextAlarmNotifier(
         const val PROBLEM_CHANNEL_ID = "alarm_problem"
         private const val PROBLEM_NOTIFICATION_ID = 1002
         private const val NOTIFICATION_ID = 1001
+        const val BACKUP_NOTIFICATION_ID = 1003
     }
 }

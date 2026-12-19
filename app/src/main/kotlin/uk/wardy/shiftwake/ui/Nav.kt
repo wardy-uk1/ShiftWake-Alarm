@@ -33,6 +33,7 @@ import uk.wardy.shiftwake.ui.calendar.CalendarScreen
 import uk.wardy.shiftwake.ui.calendar.CalendarViewModel
 import uk.wardy.shiftwake.ui.holidays.HolidaysScreen
 import uk.wardy.shiftwake.ui.holidays.HolidaysViewModel
+import uk.wardy.shiftwake.ui.settings.ClockBackupSwitch
 import uk.wardy.shiftwake.ui.settings.SkipHolidaysSwitch
 import uk.wardy.shiftwake.ui.importer.ImportScreen
 import uk.wardy.shiftwake.ui.importer.ImportViewModel
@@ -92,6 +93,13 @@ fun ShiftWakeNavHost(graph: AppGraph, modifier: Modifier = Modifier, nav: NavHos
                 Button(onClick = { nav.navigate(Routes.SETTINGS_CYCLE) }, modifier = Modifier.fillMaxWidth()) { Text("Cycle") }
                 var skipHolidays by remember { mutableStateOf(graph.skipHolidays()) }
                 SkipHolidaysSwitch(skipHolidays) { skipHolidays = it; graph.setSkipHolidays(it) }
+                var backup by remember { mutableStateOf(graph.clockBackup.enabled()) }
+                var unsupported by remember { mutableStateOf(graph.clockBackup.unsupported()) }
+                ClockBackupSwitch(backup, unsupported) {
+                    backup = it
+                    graph.clockBackup.setEnabled(it)
+                    unsupported = graph.clockBackup.unsupported()
+                }
                 Button(onClick = { nav.navigate(Routes.SETTINGS_HOLIDAYS) }, modifier = Modifier.fillMaxWidth()) { Text("Holidays") }
                 Button(onClick = { nav.navigate(Routes.PERMISSIONS) }, modifier = Modifier.fillMaxWidth()) { Text("Permissions") }
             }

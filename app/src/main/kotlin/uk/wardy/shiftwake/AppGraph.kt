@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
 import uk.wardy.shiftwake.alarm.AlarmScheduler
 import uk.wardy.shiftwake.alarm.NextAlarmNotifier
 import uk.wardy.shiftwake.alarm.SnoozeStore
+import uk.wardy.shiftwake.backup.ClockBackupExecutor
+import uk.wardy.shiftwake.backup.ClockBackupStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
 import uk.wardy.shiftwake.data.RotaRepository
@@ -73,8 +75,14 @@ class AppGraph(
     val sounds: SoundStore by lazy { SoundStore(context) }
     val snoozes: SnoozeStore by lazy { SnoozeStore(context) }
     val widgetUpdater: WidgetUpdater by lazy { GlanceWidgetUpdater(context) }
+    private val notifier: NextAlarmNotifier by lazy { NextAlarmNotifier(context, zone) }
+    val clockBackupStore: ClockBackupStore by lazy { ClockBackupStore(context) }
+    /** The built-in Clock app backup alarm (rings 2 minutes after ShiftWake, only if ShiftWake couldn't). */
+    val clockBackup: ClockBackupExecutor by lazy {
+        ClockBackupExecutor(context, clockBackupStore, notifier, { scheduler.registered.value }, clock, zone)
+    }
     val scheduler: AlarmScheduler by lazy {
-        AlarmScheduler(context, repository, snoozes, clock, zone, NextAlarmNotifier(context, zone), widget = widgetUpdater, skipHolidays = ::skipHolidays)
+        AlarmScheduler(context, repository, snoozes, clock, zone, notifier, widget = widgetUpdater, skipHolidays = ::skipHolidays)
     }
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -101,6 +109,13 @@ class AppGraph(
         } catch (e: Exception) {
             Log.e(TAG, "Reschedule failed; falling back to cache", e)
             scheduler.scheduleFromCache()
+        }
+        try {
+            clockBackup.syncBackground()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Backup sync failed", e)
         }
     }
 
