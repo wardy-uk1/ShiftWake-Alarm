@@ -31,6 +31,8 @@ import androidx.navigation.compose.rememberNavController
 import uk.wardy.shiftwake.AppGraph
 import uk.wardy.shiftwake.ui.calendar.CalendarScreen
 import uk.wardy.shiftwake.ui.calendar.CalendarViewModel
+import uk.wardy.shiftwake.ui.importer.ImportScreen
+import uk.wardy.shiftwake.ui.importer.ImportViewModel
 import uk.wardy.shiftwake.ui.onboarding.CycleBuilderScreen
 import uk.wardy.shiftwake.ui.onboarding.OnboardingFlow
 import uk.wardy.shiftwake.ui.onboarding.OnboardingViewModel
@@ -76,10 +78,8 @@ fun ShiftWakeNavHost(graph: AppGraph, modifier: Modifier = Modifier, nav: NavHos
             ScreenScaffold(title = null, onBack = back, scroll = false) { PermissionsScreen() }
         }
         composable(Routes.IMPORT) {
-            // Task 10 replaces this placeholder.
-            ScreenScaffold(title = "Import", onBack = back) {
-                Text("Coming soon", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            val importVm: ImportViewModel = viewModel(factory = ImportViewModel.factory(graph))
+            ImportScreen(importVm, onBack = back, onDone = back)
         }
         composable(Routes.SETTINGS) {
             ScreenScaffold(title = "Settings", onBack = back) {

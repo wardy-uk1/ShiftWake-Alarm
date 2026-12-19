@@ -13,7 +13,12 @@ import kotlinx.coroutines.launch
 import uk.wardy.shiftwake.alarm.AlarmScheduler
 import uk.wardy.shiftwake.alarm.NextAlarmNotifier
 import uk.wardy.shiftwake.alarm.SnoozeStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.preferencesDataStoreFile
 import uk.wardy.shiftwake.data.RotaRepository
+import uk.wardy.shiftwake.importer.ColumnMapStore
+import uk.wardy.shiftwake.importer.DataStoreColumnMaps
+import uk.wardy.shiftwake.importer.ImportSources
 import uk.wardy.shiftwake.data.ShiftWakeDb
 import uk.wardy.shiftwake.ui.onboarding.SoundStore
 import java.time.Clock
@@ -29,6 +34,10 @@ class AppGraph(
     val repository: RotaRepository by lazy { RotaRepository(db) }
     /** Plain (credential-protected) prefs; the UI only runs after unlock. Holds the `onboarded` flag. */
     val settings: SharedPreferences by lazy { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    val importSources: ImportSources by lazy { ImportSources(context) }
+    val columnMaps: ColumnMapStore by lazy {
+        DataStoreColumnMaps(PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("import_columns") })
+    }
     val sounds: SoundStore by lazy { SoundStore(context) }
     val snoozes: SnoozeStore by lazy { SnoozeStore(context) }
     val scheduler: AlarmScheduler by lazy {

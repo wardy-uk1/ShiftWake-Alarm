@@ -1,0 +1,252 @@
+package uk.wardy.shiftwake.ui.importer
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import uk.wardy.shiftwake.AppGraph
+import uk.wardy.shiftwake.core.model.DayOverride
+import uk.wardy.shiftwake.core.model.OverrideKind
+import uk.wardy.shiftwake.core.model.ShiftType
+import uk.wardy.shiftwake.core.model.Source
+import uk.wardy.shiftwake.core.roster.Candidate
+import uk.wardy.shiftwake.core.roster.ColumnMap
+import uk.wardy.shiftwake.core.roster.Confidence
+import uk.wardy.shiftwake.core.roster.RosterParser
+import uk.wardy.shiftwake.data.RotaRepository
+import uk.wardy.shiftwake.importer.ColumnDraft
+import uk.wardy.shiftwake.importer.ColumnMapStore
+import uk.wardy.shiftwake.importer.Extracted
+import uk.wardy.shiftwake.importer.ImportException
+import uk.wardy.shiftwake.importer.ImportSource
+import java.time.Clock
+import java.time.LocalDate
+import java.time.ZoneId
+
+/**
+ * One found day. [conflict] means you changed this day yourself; [alreadySaved] means the same shift is
+ * already saved for it; [duplicate] means the import has several different shifts for that date.
+ */
+data class ReviewRow(
+    val candidate: Candidate,
+    val include: Boolean,
+    val conflict: Boolean,
+    val alreadySaved: Boolean = false,
+    val duplicate: Boolean = false,
+)
+
+sealed interface ImportUi {
+    data object Idle : ImportUi
+    data object Loading : ImportUi
+
+    /** A CSV/XLSX waiting for the user to say which column is which. */
+    data class Mapping(
+        val preview: List<List<String>>,
+        val columnCount: Int,
+        val draft: ColumnDraft,
+        val error: String? = null,
+    ) : ImportUi
+
+    data object Review : ImportUi
+    data class Failed(val message: String) : ImportUi
+    data class Saved(val count: Int) : ImportUi
+}
+
+const val NO_SHIFTS_IMAGE = "No shifts found — try a clearer screenshot"
+const val NO_SHIFTS_COLUMNS = "No shifts found — check the columns you picked"
+const val CANT_READ = "Couldn't read that file"
+private const val MAX_NOTE = 200
+private const val PREVIEW_ROWS = 5
+
+class ImportViewModel(
+    private val repo: RotaRepository,
+    private val sourceFor: (Uri) -> ImportSource,
+    private val columnMaps: ColumnMapStore,
+    private val clock: Clock,
+    private val zone: ZoneId,
+) : ViewModel() {
+    private val _state = MutableStateFlow<ImportUi>(ImportUi.Idle)
+    val state: StateFlow<ImportUi> = _state.asStateFlow()
+
+    private val _rows = MutableStateFlow<List<ReviewRow>>(emptyList())
+    val rows: StateFlow<List<ReviewRow>> = _rows.asStateFlow()
+
+    /** A message from the source (e.g. pages skipped), shown above the review list. */
+    private val _notice = MutableStateFlow<String?>(null)
+    val notice: StateFlow<String?> = _notice.asStateFlow()
+
+    val types: StateFlow<List<ShiftType>> = repo.observeShiftTypes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private var job: Job? = null
+    private var allRows: List<List<String>> = emptyList()
+    private var headerKey = ""
+    private var parser: RosterParser? = null
+    private var existing: Map<LocalDate, List<DayOverride>> = emptyMap()
+
+    fun load(uri: Uri) {
+        job?.cancel()
+        _state.value = ImportUi.Loading
+        job = viewModelScope.launch {
+            try {
+                val extracted = sourceFor(uri).extract(uri)
+                _notice.value = extracted.notice
+                parser = RosterParser(repo.observeShiftTypes().first(), LocalDate.now(clock.withZone(zone)))
+                when (extracted) {
+                    is Extracted.Lines -> {
+                        val found = parser!!.parseLines(extracted.lines)
+                        if (found.isEmpty()) _state.value = ImportUi.Failed(NO_SHIFTS_IMAGE) else showReview(found)
+                    }
+                    is Extracted.Rows -> startMapping(extracted.rows)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ImportException) {
+                _state.value = ImportUi.Failed(e.message ?: CANT_READ)
+            } catch (e: Exception) {
+                _state.value = ImportUi.Failed(CANT_READ)
+            }
+        }
+    }
+
+    private suspend fun startMapping(rows: List<List<String>>) {
+        if (rows.isEmpty()) {
+            _state.value = ImportUi.Failed(NO_SHIFTS_COLUMNS)
+            return
+        }
+        allRows = rows
+        headerKey = rows.first().joinToString("|") { it.trim().lowercase() }
+        val columns = rows.maxOf { it.size }
+        val remembered = columnMaps.get(headerKey)?.takeIf { d -> listOf(d.date, d.start, d.end, d.label).all { it == null || it < columns } }
+        _state.value = ImportUi.Mapping(rows.take(PREVIEW_ROWS), columns, remembered ?: guessColumns(rows.first(), columns))
+    }
+
+    fun setColumn(role: ColumnRole, index: Int?) {
+        val s = _state.value as? ImportUi.Mapping ?: return
+        val d = s.draft
+        _state.value = s.copy(
+            error = null,
+            draft = when (role) {
+                ColumnRole.DATE -> d.copy(date = index)
+                ColumnRole.START -> d.copy(start = index)
+                ColumnRole.END -> d.copy(end = index)
+                ColumnRole.LABEL -> d.copy(label = index)
+            },
+        )
+    }
+
+    fun confirmMapping() {
+        val s = _state.value as? ImportUi.Mapping ?: return
+        val d = s.draft
+        if (!d.valid) return
+        job = viewModelScope.launch {
+            val found = parser!!.parseRows(allRows, ColumnMap(d.date!!, d.start, d.end, d.label))
+            if (found.isEmpty()) {
+                _state.value = s.copy(error = NO_SHIFTS_COLUMNS)
+            } else {
+                columnMaps.put(headerKey, d)
+                showReview(found)
+            }
+        }
+    }
+
+    private suspend fun showReview(found: List<Candidate>) {
+        // Identical candidates for one date are one shift.
+        val unique = found.distinctBy { listOf(it.date, it.kind, it.shiftTypeId, it.start, it.end) }.sortedBy { it.date }
+        existing = repo.overridesIn(unique.first().date..unique.last().date).groupBy { it.date }
+        _rows.value = annotate(unique, includes = null)
+        _state.value = ImportUi.Review
+    }
+
+    private fun sameShift(c: Candidate, o: DayOverride) =
+        c.kind == o.kind && c.shiftTypeId == o.shiftTypeId && c.start == o.customStart && c.end == o.customEnd
+
+    /** Works out each row's flags. [includes] keeps the user's choices; null (or a null entry) uses the defaults. */
+    private fun annotate(candidates: List<Candidate>, includes: List<Boolean?>?): List<ReviewRow> {
+        val firstOfDate = mutableSetOf<LocalDate>()
+        val perDate = candidates.groupingBy { it.date }.eachCount()
+        return candidates.mapIndexed { i, c ->
+            val saved = existing[c.date].orEmpty()
+            val alreadySaved = saved.any { sameShift(c, it) }
+            val conflict = !alreadySaved && saved.any { it.source == Source.MANUAL }
+            val duplicate = (perDate[c.date] ?: 0) > 1
+            val isFirst = firstOfDate.add(c.date)
+            val default = !alreadySaved && !conflict && (!duplicate || isFirst)
+            ReviewRow(c, includes?.getOrNull(i) ?: default, conflict, alreadySaved, duplicate)
+        }
+    }
+
+    fun toggle(index: Int) {
+        _rows.value = _rows.value.mapIndexed { i, r -> if (i == index) r.copy(include = !r.include) else r }
+    }
+
+    /** Replaces one candidate (the user checked it, so it is no longer a low-confidence guess). */
+    fun edit(index: Int, candidate: Candidate) {
+        val current = _rows.value
+        if (index !in current.indices) return
+        val candidates = current.mapIndexed { i, r -> if (i == index) candidate.copy(confidence = Confidence.HIGH) else r.candidate }
+        val includes = current.map<ReviewRow, Boolean?> { it.include }.toMutableList().also { it[index] = null }
+        _rows.value = annotate(candidates, includes)
+    }
+
+    /** Saves the included rows as IMPORT overrides in one go and returns how many days were saved. */
+    suspend fun save(): Int {
+        val items = _rows.value.filter { it.include }.map { toOverride(it.candidate) }
+        repo.saveImport(items)
+        _state.value = ImportUi.Saved(items.size)
+        return items.size
+    }
+
+    private fun toOverride(c: Candidate) = DayOverride(
+        date = c.date,
+        kind = c.kind,
+        shiftTypeId = c.shiftTypeId,
+        customStart = if (c.shiftTypeId == null && c.kind in WORKING_KINDS) c.start else null,
+        customEnd = if (c.shiftTypeId == null && c.kind in WORKING_KINDS) c.end else null,
+        note = c.raw.trim().take(MAX_NOTE).ifEmpty { null },
+        source = Source.IMPORT,
+    )
+
+    /** Back to the start (also used to cancel a load). */
+    fun reset() {
+        job?.cancel()
+        _rows.value = emptyList()
+        _notice.value = null
+        _state.value = ImportUi.Idle
+    }
+
+    companion object {
+        private val WORKING_KINDS = setOf(OverrideKind.SWAP, OverrideKind.OVERTIME)
+
+        fun factory(graph: AppGraph): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                ImportViewModel(graph.repository, graph.importSources::forUri, graph.columnMaps, graph.clock, graph.zone)
+            }
+        }
+    }
+}
+
+enum class ColumnRole { DATE, START, END, LABEL }
+
+/** Best guess at the columns from the header row's words; Date falls back to the first column. */
+internal fun guessColumns(header: List<String>, columnCount: Int): ColumnDraft {
+    fun find(vararg words: String) = header.indexOfFirst { h -> words.any { h.lowercase().contains(it) } }.takeIf { it >= 0 }
+    val date = find("date", "day") ?: 0.takeIf { columnCount > 0 }
+    return ColumnDraft(
+        date = date,
+        start = find("start", "from", "begin"),
+        end = find("end", "finish", "until"),
+        label = find("shift", "label", "type", "code", "duty"),
+    )
+}

@@ -59,7 +59,7 @@ class RosterParser(private val types: List<ShiftType>, private val today: LocalD
             labelOutcome(label)
         } else {
             val s = cell(map.start)?.let { parseTime(it) }
-            val e = cell(map.end)?.let { parseTime(it) }
+            val e = cell(map.end)?.let { parseTime(it, endOfDay = true) }
             if (s != null && e != null) rangeOutcome(s, e) else null
         }
         outcome?.let { toCandidate(date, it, row.joinToString(", ")) }
@@ -85,7 +85,7 @@ class RosterParser(private val types: List<ShiftType>, private val today: LocalD
         label?.let { return labelOutcome(it.second) }
         if (range == null) return null
         val s = toTime(range.groupValues[1], range.groupValues[2])
-        val e = toTime(range.groupValues[3], range.groupValues[4])
+        val e = toTime(range.groupValues[3], range.groupValues[4], endOfDay = true)
         return if (s != null && e != null) rangeOutcome(s, e) else null
     }
 
@@ -137,14 +137,16 @@ class RosterParser(private val types: List<ShiftType>, private val today: LocalD
             .minByOrNull { abs(ChronoUnit.DAYS.between(today, it)) }
     }
 
-    private fun parseTime(text: String): LocalTime? {
+    private fun parseTime(text: String, endOfDay: Boolean = false): LocalTime? {
         val m = SINGLE_TIME.matchEntire(text.trim()) ?: return null
-        return toTime(m.groupValues[1], m.groupValues[2])
+        return toTime(m.groupValues[1], m.groupValues[2], endOfDay)
     }
 
-    private fun toTime(h: String, m: String): LocalTime? {
+    /** With [endOfDay], "24:00" is accepted as the end of the day (00:00 the next day). */
+    private fun toTime(h: String, m: String, endOfDay: Boolean = false): LocalTime? {
         val hour = h.toInt()
         val minute = m.toInt()
+        if (endOfDay && hour == 24 && minute == 0) return LocalTime.MIDNIGHT
         return if (hour in 0..23 && minute in 0..59) LocalTime.of(hour, minute) else null
     }
 

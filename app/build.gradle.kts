@@ -60,6 +60,10 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.datastore.preferences)
+    // Bundled on-device model (no Play services download, no network).
+    implementation(libs.mlkit.text.recognition)
+    implementation(libs.pdfbox.android)
 
     testImplementation(libs.junit4)
     testImplementation(platform(libs.androidx.compose.bom))

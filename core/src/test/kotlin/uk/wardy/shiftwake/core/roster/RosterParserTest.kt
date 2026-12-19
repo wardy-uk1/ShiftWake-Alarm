@@ -180,4 +180,20 @@ class RosterParserTest {
         assertEquals(LocalDate.of(2026, 12, 14), c.first().date)
         assertEquals(LocalDate.of(2026, 12, 20), c.last().date)
     }
+
+    @Test
+    fun midnight2400EndAccepted() {
+        val line = parse("22/12/2026 13:00-24:00").single()
+        assertEquals(LocalDate.of(2026, 12, 22), line.date)
+        assertEquals(2L, line.shiftTypeId) // 13:00 start matches Late
+        val rows = parser.parseRows(
+            listOf(listOf("23/12/2026", "16:00", "24:00")),
+            ColumnMap(date = 0, start = 1, end = 2, label = null),
+        ).single()
+        assertEquals(LocalTime.of(16, 0), rows.start)
+        assertEquals(LocalTime.MIDNIGHT, rows.end)
+        assertNull(rows.shiftTypeId)
+        // A start of 24:00 is still invalid.
+        assertTrue(parse("24/12/2026 24:00-08:00").isEmpty())
+    }
 }
