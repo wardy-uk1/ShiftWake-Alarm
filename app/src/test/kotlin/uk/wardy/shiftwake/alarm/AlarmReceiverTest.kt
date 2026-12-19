@@ -8,7 +8,6 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.os.UserManager
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -22,6 +21,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
 import uk.wardy.shiftwake.ShiftWakeApp
 import uk.wardy.shiftwake.TestShiftWakeApp
+import uk.wardy.shiftwake.awaitJobs
 import uk.wardy.shiftwake.core.model.Cycle
 import uk.wardy.shiftwake.ring.RingService
 import java.time.Instant
@@ -94,7 +94,7 @@ class AlarmReceiverTest {
             dueNow.forEach { a ->
                 alarmManager.cancel(a.operation!!)
                 val intent = shadowOf(a.operation).savedIntent
-                runBlocking { AlarmReceiver().onFire(context, intent).join() }
+                awaitJobs(AlarmReceiver().onFire(context, intent))
             }
         }
     }
@@ -105,15 +105,15 @@ class AlarmReceiverTest {
         when (order) {
             // AppGraph.start() runs requestReschedule() in every process start, including the one created to deliver ALARM_FIRE.
             Order.STARTUP_FIRST -> {
-                graph.requestReschedule().join()
-                AlarmReceiver().onFire(context, fireIntent(due)).join()
+                awaitJobs(graph.requestReschedule())
+                awaitJobs(AlarmReceiver().onFire(context, fireIntent(due)))
             }
             Order.FIRE_FIRST -> {
                 val fire = AlarmReceiver().onFire(context, fireIntent(due))
-                graph.requestReschedule().join()
-                fire.join()
+                awaitJobs(graph.requestReschedule())
+                awaitJobs(fire)
             }
-            Order.CONCURRENT -> joinAll(graph.requestReschedule(), AlarmReceiver().onFire(context, fireIntent(due)))
+            Order.CONCURRENT -> awaitJobs(graph.requestReschedule(), AlarmReceiver().onFire(context, fireIntent(due)))
         }
     }
 
@@ -151,7 +151,7 @@ class AlarmReceiverTest {
     fun realStartUpRacingTheFireRingsOnce() = runBlocking {
         lockDatabase()
         graph.start() // the real process start-up, as Application.onCreate runs it
-        AlarmReceiver().onFire(context, fireIntent(due)).join()
+        awaitJobs(AlarmReceiver().onFire(context, fireIntent(due)))
         Thread.sleep(500) // let the start-up's own reschedule finish on its background thread
         assertRangOnce(locked = true, "start()")
     }
@@ -162,7 +162,7 @@ class AlarmReceiverTest {
         PlannedCache(context).save(due.copy(fired = true))
         // A snooze of the same shift set after the first fire must survive a duplicate of that first fire.
         graph.snoozes.set(now.plusSeconds(540), due.shiftDate, due.shiftStart, 1)
-        AlarmReceiver().onFire(context, fireIntent(due)).join()
+        awaitJobs(AlarmReceiver().onFire(context, fireIntent(due)))
         assertEquals(0, drainRingStarts())
         assertNotNull(graph.snoozes.get())
         // It still re-plans: the snooze is registered.
@@ -177,7 +177,7 @@ class AlarmReceiverTest {
         // Synchronously, before the reschedule coroutine has done anything.
         assertTrue(PlannedCache(context).load()!!.fired)
         assertEquals(null, graph.scheduler.registered.value)
-        runBlocking { job.join() }
+        awaitJobs(job)
         assertEquals(1, drainRingStarts())
     }
 
@@ -190,7 +190,7 @@ class AlarmReceiverTest {
     fun failedPostFireRescheduleAfterUnlockWarns() = runBlocking {
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         lockDatabase() // unreadable although the phone is unlocked: something is broken
-        AlarmReceiver().onFire(context, fireIntent(due)).join()
+        awaitJobs(AlarmReceiver().onFire(context, fireIntent(due)))
         assertTrue(problemTitles().toString(), "Alarms may be OFF" in problemTitles())
     }
 
@@ -199,17 +199,17 @@ class AlarmReceiverTest {
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         shadowOf(context.getSystemService(UserManager::class.java)).setUserUnlocked(false)
         lockDatabase()
-        AlarmReceiver().onFire(context, fireIntent(due)).join()
+        awaitJobs(AlarmReceiver().onFire(context, fireIntent(due)))
         assertTrue(problemTitles().toString(), "Alarms may be OFF" !in problemTitles())
     }
 
     @Test
     fun systemEventsIgnoresUnexpectedActions() = runBlocking {
         // A catch-up is pending in the cache: any reschedule or restore would register it.
-        SystemEventsReceiver().handle(context, Intent("com.example.NOT_OURS"), null).join()
-        SystemEventsReceiver().handle(context, Intent(), null).join()
+        awaitJobs(SystemEventsReceiver().handle(context, Intent("com.example.NOT_OURS"), null))
+        awaitJobs(SystemEventsReceiver().handle(context, Intent(), null))
         assertTrue(clockAlarms().isEmpty())
-        SystemEventsReceiver().handle(context, Intent(Intent.ACTION_TIMEZONE_CHANGED), null).join()
+        awaitJobs(SystemEventsReceiver().handle(context, Intent(Intent.ACTION_TIMEZONE_CHANGED), null))
         assertEquals(listOf(catchUp), clockAlarms().map { it.triggerAtMs })
     }
 }

@@ -293,7 +293,7 @@ class RingService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, RingActivity::class.java), flags)
         val tap = PendingIntent.getActivity(this, 3, Intent(this, NotificationActionActivity::class.java), flags)
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_stat_shiftwake)
             .setContentTitle(config.label)
             .setContentText("Start ${shiftStart.format(RingFormat.time)}")
             .setCategory(NotificationCompat.CATEGORY_ALARM)

@@ -20,6 +20,7 @@ import org.robolectric.annotation.Config
 import uk.wardy.shiftwake.PREF_SKIP_HOLIDAYS
 import uk.wardy.shiftwake.ShiftWakeApp
 import uk.wardy.shiftwake.TestShiftWakeApp
+import uk.wardy.shiftwake.awaitJobs
 import uk.wardy.shiftwake.core.model.Cycle
 import uk.wardy.shiftwake.core.model.Holiday
 import uk.wardy.shiftwake.ui.theme.ShiftWakeTheme
@@ -64,15 +65,15 @@ class HolidaySettingsTest {
             // Only the setAlarmClock alarm (it has a show intent), not the inexact backup-check alarm.
             val triggers = { shadowOf(alarmManager).scheduledAlarms.filter { it.showIntent != null }.map { it.triggerAtMs } }
 
-            graph.requestReschedule().join()
+            awaitJobs(graph.requestReschedule())
             assertEquals(listOf(Instant.parse("2026-12-20T04:00:00Z").toEpochMilli()), triggers())
 
             // Turning the setting off saves it and re-plans: the holiday's alarm is back.
-            graph.setSkipHolidays(false).join()
+            awaitJobs(graph.setSkipHolidays(false))
             assertEquals(false, prefs.getBoolean(PREF_SKIP_HOLIDAYS, true))
             assertEquals(listOf(Instant.parse("2026-12-19T04:00:00Z").toEpochMilli()), triggers())
 
-            graph.setSkipHolidays(true).join()
+            awaitJobs(graph.setSkipHolidays(true))
             assertEquals(listOf(Instant.parse("2026-12-20T04:00:00Z").toEpochMilli()), triggers())
         } finally {
             prefs.edit().remove(PREF_SKIP_HOLIDAYS).commit()

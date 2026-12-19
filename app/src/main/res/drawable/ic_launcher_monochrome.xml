@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon (API 33) version of the foreground: one colour, the runway drawn as an outline. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="256"
+        android:pivotY="256"
+        android:scaleX="0.145"
+        android:scaleY="0.145"
+        android:translateX="-202"
+        android:translateY="-202">
+        <path
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineCap="round"
+            android:pathData="M256,96L256,128M166,132L184,156M346,132L328,156M116,208L146,216M396,208L366,216" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M176,256A80,80 0 0 1 336,256Z" />
+        <path
+            android:strokeColor="#FF000000"
+            android:strokeWidth="12"
+            android:strokeLineCap="round"
+            android:pathData="M72,256L440,256" />
+        <path
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round"
+            android:pathData="M240,272L272,272L392,440L120,440Z" />
+        <path
+            android:strokeColor="#FF000000"
+            android:strokeWidth="10"
+            android:strokeLineCap="round"
+            android:pathData="M256,304L256,322M256,344L256,362M256,384L256,402" />
+    </group>
+</vector>

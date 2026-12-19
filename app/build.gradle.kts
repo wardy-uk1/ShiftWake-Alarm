@@ -1,3 +1,5 @@
+import java.time.Duration
+
 import java.util.Base64
 
 plugins {
@@ -60,6 +62,7 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
+                it.timeout.set(Duration.ofMinutes(15))
                 it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
             }
         }

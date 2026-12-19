@@ -23,6 +23,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
 import uk.wardy.shiftwake.ShiftWakeApp
 import uk.wardy.shiftwake.TestShiftWakeApp
+import uk.wardy.shiftwake.awaitJobs
 import uk.wardy.shiftwake.alarm.AlarmReceiver
 import uk.wardy.shiftwake.alarm.AlarmScheduler
 import uk.wardy.shiftwake.alarm.CachedAlarm
@@ -115,7 +116,7 @@ class RingControllerTest {
             .putExtra(AlarmScheduler.EXTRA_SHIFT_DATE, date.toEpochDay())
             .putExtra(AlarmScheduler.EXTRA_SHIFT_START_SECOND, start.toSecondOfDay())
             .putExtra(AlarmScheduler.EXTRA_SNOOZE_COUNT, 1)
-        runBlocking { AlarmReceiver().onFire(context, intent).join() }
+        awaitJobs(AlarmReceiver().onFire(context, intent))
 
         assertNull(snoozes.get())
         assertTrue(shadowOf(alarmManager).scheduledAlarms.none { it.triggerAtMs == now.plusSeconds(5).toEpochMilli() })

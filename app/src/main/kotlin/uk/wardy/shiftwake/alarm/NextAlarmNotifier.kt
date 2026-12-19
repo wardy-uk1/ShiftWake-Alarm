@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import uk.wardy.shiftwake.MainActivity
+import uk.wardy.shiftwake.R
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -45,7 +46,7 @@ class NextAlarmNotifier(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_stat_shiftwake)
             .setContentTitle(text(alarm))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -76,7 +77,7 @@ class NextAlarmNotifier(
             context, 1, target, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, PROBLEM_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_stat_shiftwake)
             .setContentTitle(if (rescheduleFailed) "Alarms may be OFF" else "Alarms are OFF")
             .setContentText(if (rescheduleFailed) "Open ShiftWake" else "Allow Alarms & reminders for ShiftWake")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -99,7 +100,7 @@ class NextAlarmNotifier(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_stat_shiftwake)
             .setContentTitle(if (update) "Tap to update your backup alarm in Clock" else "Tap to set your backup alarm in Clock")
             .setSilent(true)
             .setAutoCancel(true)

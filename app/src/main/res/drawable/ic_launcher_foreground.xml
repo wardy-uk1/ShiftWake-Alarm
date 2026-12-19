@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The 512-unit master artwork (docs/branding/shiftwake-logo.svg) scaled by 0.145 about its centre
+  (256,256), so the farthest corner of the runway sits inside the 66dp adaptive-icon safe circle,
+  and the horizon stays on the 54dp centre line.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="256"
+        android:pivotY="256"
+        android:scaleX="0.145"
+        android:scaleY="0.145"
+        android:translateX="-202"
+        android:translateY="-202">
+        <path
+            android:strokeColor="#FFE08A"
+            android:strokeWidth="14"
+            android:strokeLineCap="round"
+            android:pathData="M256,96L256,128M166,132L184,156M346,132L328,156M116,208L146,216M396,208L366,216" />
+        <path
+            android:fillColor="#FFE08A"
+            android:pathData="M176,256A80,80 0 0 1 336,256Z" />
+        <path
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="12"
+            android:strokeLineCap="round"
+            android:pathData="M72,256L440,256" />
+        <path
+            android:fillColor="#2B3A5C"
+            android:pathData="M240,272L272,272L392,440L120,440Z" />
+        <path
+            android:strokeColor="#FFB300"
+            android:strokeWidth="8"
+            android:strokeLineCap="round"
+            android:pathData="M256,300L256,322M256,340L256,362M256,380L256,402M256,420L256,420" />
+    </group>
+</vector>

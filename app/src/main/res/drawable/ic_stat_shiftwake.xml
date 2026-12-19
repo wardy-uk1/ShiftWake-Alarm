@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification small icon: white silhouette of the sun on the horizon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M12,7L12,9.2M7.53,10.85L6.24,9.07M16.47,10.85L17.76,9.07M4.73,14.78L2.63,14.14M19.27,14.78L21.37,14.14M2,17L22,17" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M6.5,17A5.5,5.5 0 0 1 17.5,17Z" />
+</vector>

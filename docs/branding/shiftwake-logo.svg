@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>ShiftWake Alarm: day and night</title>
+  <defs><clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath></defs>
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="#0F1B33"/>
+    <rect width="512" height="256" fill="#FF9F43"/>
+  </g>
+  <g stroke-linecap="round" fill="none">
+    <g stroke="#FFE08A" stroke-width="14">
+      <line x1="256" y1="96" x2="256" y2="128"/>
+      <line x1="166" y1="132" x2="184" y2="156"/>
+      <line x1="346" y1="132" x2="328" y2="156"/>
+      <line x1="116" y1="208" x2="146" y2="216"/>
+      <line x1="396" y1="208" x2="366" y2="216"/>
+    </g>
+    <path d="M176 256 A80 80 0 0 1 336 256 Z" fill="#FFE08A" stroke="none"/>
+    <line x1="72" y1="256" x2="440" y2="256" stroke="#FFFFFF" stroke-width="12"/>
+    <polygon points="240,272 272,272 392,440 120,440" fill="#2B3A5C" stroke="none"/>
+    <line x1="256" y1="300" x2="256" y2="420" stroke="#FFB300" stroke-width="8" stroke-dasharray="22 18"/>
+  </g>
+</svg>

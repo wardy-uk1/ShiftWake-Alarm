@@ -1,3 +1,5 @@
+import java.time.Duration
+
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -24,4 +26,5 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    timeout.set(Duration.ofMinutes(15))
 }

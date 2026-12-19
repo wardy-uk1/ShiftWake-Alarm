@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/branding/shiftwake-logo-512.png" alt="ShiftWake Alarm logo: a sun rising over a runway" width="160"></p>
+
 # ShiftWake Alarm
 
 My Shift Planner with reliable alarms. ShiftWake Alarm is an Android app that knows your shift rota and sets the right alarm for each shift automatically. Fully offline: the app has no internet permission.
