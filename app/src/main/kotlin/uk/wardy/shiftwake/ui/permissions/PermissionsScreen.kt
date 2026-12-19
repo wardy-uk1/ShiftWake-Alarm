@@ -1,0 +1,98 @@
+package uk.wardy.shiftwake.ui.permissions
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+
+private val Red = Color(0xFFD32F2F)
+private val Green = Color(0xFF43A047)
+
+/** Current permission status, re-checked every time the screen resumes. */
+@Composable
+fun rememberPermissionStatus(): Map<Perm, Boolean> {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var status by remember { mutableStateOf(permissionStatus(context)) }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) status = permissionStatus(context)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return status
+}
+
+@Composable
+fun PermissionsScreen(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val status = rememberPermissionStatus()
+    Column(
+        modifier = modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        Text("Alarm checks", style = MaterialTheme.typography.headlineMedium)
+        Perm.entries.forEach { perm ->
+            val ok = status[perm] == true
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(14.dp).background(if (ok) Green else Red, CircleShape))
+                Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                    Text(perm.title(), style = MaterialTheme.typography.titleMedium)
+                    Text(perm.reason(), style = MaterialTheme.typography.bodyMedium)
+                }
+                if (!ok) Button(onClick = { openSettings(context, perm) }) { Text("Fix") }
+            }
+        }
+    }
+}
+
+private fun openSettings(context: Context, perm: Perm) {
+    try {
+        context.startActivity(settingsIntent(context, perm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: ActivityNotFoundException) {
+        // No settings page for this on the device; the user can still use system settings by hand.
+    }
+}
+
+/** Red banner for the main screen; also the in-app fallback when the alarm warning can't post. */
+@Composable
+fun PermissionsBanner(missing: Set<Perm>, onFix: () -> Unit, modifier: Modifier = Modifier) {
+    if (missing.isEmpty()) return
+    Text(
+        "Alarms may not ring — tap to fix",
+        color = Color.White,
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Red)
+            .clickable(onClick = onFix)
+            .padding(16.dp),
+    )
+}
