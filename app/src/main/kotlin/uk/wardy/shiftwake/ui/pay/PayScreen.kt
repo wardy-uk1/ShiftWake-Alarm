@@ -32,7 +32,7 @@ private val DAY_FORMAT = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
 
 /** Hours & pay for one month: a month switcher, the totals and the list of worked shifts. Estimates only. */
 @Composable
-fun PayScreen(vm: PayViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
+fun PayScreen(vm: PayViewModel, onBack: () -> Unit, onSettings: () -> Unit, onStats: () -> Unit = {}) {
     val month by vm.month.collectAsState()
     val summary by vm.summary.collectAsState()
     ScreenScaffold(title = "Hours & pay", onBack = onBack, scroll = false) {
@@ -47,7 +47,7 @@ fun PayScreen(vm: PayViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
             TextButton(onClick = vm::nextMonth, enabled = month < vm.range.endInclusive) { Text("Next ›") }
         }
         summary?.let { s ->
-            SummaryCard(s, onSettings)
+            SummaryCard(s, onSettings, onStats)
             if (s.days.isEmpty()) {
                 Text("No worked shifts this month", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
@@ -60,13 +60,16 @@ fun PayScreen(vm: PayViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
 }
 
 @Composable
-private fun SummaryCard(s: MonthSummary, onSettings: () -> Unit) {
+private fun SummaryCard(s: MonthSummary, onSettings: () -> Unit, onStats: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val total = s.normalMinutes + s.overtimeMinutes
             val hours = "Hours: ${formatMinutes(total)}" +
                 if (s.overtimeMinutes > 0) " (incl. ${formatMinutes(s.overtimeMinutes)} overtime)" else ""
-            Text(hours, style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(hours, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = onStats) { Text("Stats") }
+            }
             val pay = s.totalPayPence
             val normalPay = s.normalPayPence
             if (normalPay == null) {

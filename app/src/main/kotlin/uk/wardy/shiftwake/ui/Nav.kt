@@ -47,6 +47,8 @@ import uk.wardy.shiftwake.ui.onboarding.ShiftTypesScreen
 import uk.wardy.shiftwake.ui.pay.PayScreen
 import uk.wardy.shiftwake.ui.pay.PaySettingsSection
 import uk.wardy.shiftwake.ui.pay.PayViewModel
+import uk.wardy.shiftwake.ui.stats.StatsScreen
+import uk.wardy.shiftwake.ui.stats.StatsViewModel
 import uk.wardy.shiftwake.ui.permissions.PermissionsBanner
 import uk.wardy.shiftwake.ui.permissions.PermissionsScreen
 import uk.wardy.shiftwake.ui.permissions.rememberPermissionStatus
@@ -57,6 +59,7 @@ object Routes {
     const val PERMISSIONS = "permissions"
     const val IMPORT = "import"
     const val PAY = "pay"
+    const val STATS = "stats"
     const val SETTINGS = "settings"
     const val SETTINGS_SHIFT_TYPES = "settings/shiftTypes"
     const val SETTINGS_CYCLE = "settings/cycle"
@@ -95,7 +98,11 @@ fun ShiftWakeNavHost(graph: AppGraph, modifier: Modifier = Modifier, nav: NavHos
         }
         composable(Routes.PAY) {
             val payVm: PayViewModel = viewModel(factory = PayViewModel.factory(graph))
-            PayScreen(payVm, onBack = back, onSettings = { nav.navigate(Routes.SETTINGS) })
+            PayScreen(payVm, onBack = back, onSettings = { nav.navigate(Routes.SETTINGS) }, onStats = { nav.navigate(Routes.STATS) })
+        }
+        composable(Routes.STATS) {
+            val statsVm: StatsViewModel = viewModel(factory = StatsViewModel.factory(graph))
+            StatsScreen(statsVm, onBack = back, onSettings = { nav.navigate(Routes.SETTINGS) })
         }
         composable(Routes.SETTINGS) {
             ScreenScaffold(title = "Settings", onBack = back) {
@@ -115,6 +122,7 @@ fun ShiftWakeNavHost(graph: AppGraph, modifier: Modifier = Modifier, nav: NavHos
                 }
                 PaySettingsSection(graph.payPrefs)
                 Button(onClick = { nav.navigate(Routes.PAY) }, modifier = Modifier.fillMaxWidth()) { Text("Hours & pay") }
+                Button(onClick = { nav.navigate(Routes.STATS) }, modifier = Modifier.fillMaxWidth()) { Text("Stats") }
                 Button(onClick = { nav.navigate(Routes.SETTINGS_HOLIDAYS) }, modifier = Modifier.fillMaxWidth()) { Text("Holidays") }
                 Button(onClick = { nav.navigate(Routes.PERMISSIONS) }, modifier = Modifier.fillMaxWidth()) { Text("Permissions") }
             }
