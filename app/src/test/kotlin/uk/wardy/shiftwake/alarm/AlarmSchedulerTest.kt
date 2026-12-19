@@ -90,6 +90,17 @@ class AlarmSchedulerTest {
     }
 
     @Test
+    fun registeredFlowTracksRegistration() = runBlocking {
+        assertNull(scheduler.registered.value)
+        everyDayEarly()
+        val planned = scheduler.reschedule()
+        assertEquals(planned, scheduler.registered.value)
+        repo.setCycle(Cycle(LocalDate.of(2026, 12, 19), emptyList()))
+        scheduler.reschedule()
+        assertNull(scheduler.registered.value)
+    }
+
+    @Test
     fun rescheduleReplacesPrevious() = runBlocking {
         everyDayEarly()
         scheduler.reschedule()

@@ -1,0 +1,108 @@
+package uk.wardy.shiftwake.ui.calendar
+
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import uk.wardy.shiftwake.ui.AdaptiveColumn
+import uk.wardy.shiftwake.ui.permissions.Perm
+import uk.wardy.shiftwake.ui.permissions.PermissionsBanner
+import uk.wardy.shiftwake.ui.windowWidthClass
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val MONTH_TITLE = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK)
+private const val SWIPE_THRESHOLD_PX = 100f
+
+/**
+ * The main screen. Expanded width is two-pane (month grid left, day panel right); Compact and Medium show
+ * the day in a bottom sheet. All state lives in [vm], so rotation keeps the month and the open day.
+ */
+@Composable
+fun CalendarScreen(
+    vm: CalendarViewModel,
+    missing: Set<Perm>,
+    onFix: () -> Unit,
+    onImport: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    val month by vm.month.collectAsState()
+    val header by vm.header.collectAsState()
+    val selected by vm.selected.collectAsState()
+    val panel by vm.panel.collectAsState()
+    val types by vm.types.collectAsState()
+    val expanded = windowWidthClass() == WindowWidthSizeClass.Expanded
+
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        PermissionsBanner(missing = missing, onFix = onFix)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onImport) { Text("Import roster") }
+            TextButton(onClick = onSettings) { Text("Settings") }
+        }
+        if (expanded) {
+            Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Column(Modifier.weight(3f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MonthPane(vm, month, header, selected ?: vm.today)
+                }
+                DayPanel(panel, types, vm, Modifier.weight(2f).padding(bottom = 16.dp))
+            }
+        } else {
+            AdaptiveColumn(scroll = true) { MonthPane(vm, month, header, selected) }
+            if (selected != null) DaySheet(panel, types, vm, onDismiss = { vm.select(null) })
+        }
+    }
+}
+
+@Composable
+private fun MonthPane(vm: CalendarViewModel, month: MonthUi, header: String, selected: java.time.LocalDate?) {
+    Text(header, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = vm::prevMonth, enabled = month.canGoPrev) { Text("‹ Prev") }
+        Text(
+            month.month.format(MONTH_TITLE),
+            modifier = Modifier.weight(1f).semantics { heading() },
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.titleLarge,
+        )
+        TextButton(onClick = vm::nextMonth, enabled = month.canGoNext) { Text("Next ›") }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        OutlinedButton(onClick = vm::goToToday) { Text("Today") }
+    }
+    MonthGrid(
+        month, selected, onDay = vm::select,
+        modifier = Modifier.pointerInput(Unit) {
+            var drag = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { drag = 0f },
+                onDragEnd = {
+                    if (drag <= -SWIPE_THRESHOLD_PX) vm.nextMonth() else if (drag >= SWIPE_THRESHOLD_PX) vm.prevMonth()
+                },
+                onHorizontalDrag = { _, amount -> drag += amount },
+            )
+        },
+    )
+}

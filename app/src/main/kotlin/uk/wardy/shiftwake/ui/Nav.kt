@@ -29,6 +29,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import uk.wardy.shiftwake.AppGraph
+import uk.wardy.shiftwake.ui.calendar.CalendarScreen
+import uk.wardy.shiftwake.ui.calendar.CalendarViewModel
 import uk.wardy.shiftwake.ui.onboarding.CycleBuilderScreen
 import uk.wardy.shiftwake.ui.onboarding.OnboardingFlow
 import uk.wardy.shiftwake.ui.onboarding.OnboardingViewModel
@@ -62,17 +64,13 @@ fun ShiftWakeNavHost(graph: AppGraph, modifier: Modifier = Modifier, nav: NavHos
         }
         composable(Routes.CALENDAR) {
             val missing = rememberPermissionStatus().filterValues { !it }.keys
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                PermissionsBanner(missing = missing, onFix = { nav.navigate(Routes.PERMISSIONS) })
-                // Task 8 replaces this placeholder with the calendar.
-                ScreenScaffold(title = "Calendar", onBack = null) {
-                    Text("Coming soon", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(onClick = { nav.navigate(Routes.IMPORT) }) { Text("Import") }
-                        OutlinedButton(onClick = { nav.navigate(Routes.SETTINGS) }) { Text("Settings") }
-                    }
-                }
-            }
+            val calendarVm: CalendarViewModel = viewModel(factory = CalendarViewModel.factory(graph))
+            CalendarScreen(
+                calendarVm, missing,
+                onFix = { nav.navigate(Routes.PERMISSIONS) },
+                onImport = { nav.navigate(Routes.IMPORT) },
+                onSettings = { nav.navigate(Routes.SETTINGS) },
+            )
         }
         composable(Routes.PERMISSIONS) {
             ScreenScaffold(title = null, onBack = back, scroll = false) { PermissionsScreen() }

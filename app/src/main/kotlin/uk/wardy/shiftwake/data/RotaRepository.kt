@@ -30,6 +30,8 @@ class RotaRepository(private val db: ShiftWakeDb) {
     fun observeShiftTypes(): Flow<List<ShiftType>> =
         db.shiftTypes().observeAll().map { list -> list.map { it.toModel() } }
 
+    fun observeOverrides(): Flow<List<DayOverride>> = db.overrides().observeAll().map { list -> list.map { it.toModel() } }
+
     suspend fun currentCycle(): Cycle? = db.cycle().get()?.toModel()
 
     suspend fun currentResolver(): RotaResolver = observeResolver().first()

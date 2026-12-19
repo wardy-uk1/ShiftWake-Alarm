@@ -10,6 +10,9 @@ import android.util.Log
 import uk.wardy.shiftwake.MainActivity
 import uk.wardy.shiftwake.core.alarm.nextAlarm
 import uk.wardy.shiftwake.data.RotaRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Clock
@@ -32,6 +35,10 @@ class AlarmScheduler(
     private val cache: PlannedCache = PlannedCache(context),
 ) {
     private val mutex = Mutex()
+    private val _registered = MutableStateFlow<CachedAlarm?>(null)
+
+    /** The alarm currently registered with AlarmManager (null if none); updated by every registration or clear. */
+    val registered: StateFlow<CachedAlarm?> = _registered.asStateFlow()
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
     fun canScheduleExact(): Boolean =
@@ -82,6 +89,7 @@ class AlarmScheduler(
             notifier?.showAlarmProblem()
         }
         cache.save(registered)
+        _registered.value = registered
         notifier?.show(registered)
         registered
     }
@@ -95,6 +103,7 @@ class AlarmScheduler(
             val alarm = CachedAlarm(snooze.at, snooze.shiftDate, snooze.shiftStart, snooze.snoozeCount, label)
             if (canScheduleExact() && register(alarm)) {
                 cache.save(alarm)
+                _registered.value = alarm
                 notifier?.show(alarm)
             }
         }
@@ -119,7 +128,8 @@ class AlarmScheduler(
                 now.plusSeconds(MISSED_SNOOZE_DELAY_SECONDS)
             else -> return
         }
-        register(cached.copy(triggerAt = at))
+        val alarm = cached.copy(triggerAt = at)
+        if (register(alarm)) _registered.value = alarm
     }
 
     private fun register(alarm: CachedAlarm): Boolean {
