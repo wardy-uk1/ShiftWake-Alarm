@@ -86,6 +86,20 @@ class AlarmScheduler(
         registered
     }
 
+    /**
+     * Registers [snooze] and caches it as the planned alarm without any database access, so snoozing works
+     * before first unlock. Serialised with [reschedule].
+     */
+    suspend fun registerSnooze(snooze: Snooze, label: String) {
+        mutex.withLock {
+            val alarm = CachedAlarm(snooze.at, snooze.shiftDate, snooze.shiftStart, snooze.snoozeCount, label)
+            if (canScheduleExact() && register(alarm)) {
+                cache.save(alarm)
+                notifier?.show(alarm)
+            }
+        }
+    }
+
     /** Marks the cached alarm as fired so no later reschedule treats it as missed. */
     suspend fun markFired() = mutex.withLock {
         cache.load()?.let { cache.save(it.copy(fired = true)) }
