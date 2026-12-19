@@ -21,6 +21,7 @@ object Seed {
             start = LocalTime.parse(start), end = LocalTime.parse(end),
             alarmOffsetMinutes = 60, ringtoneUri = null, vibrate = true,
             snoozeMinutes = 9, maxSnoozes = 3, isWorking = working,
+            unpaidBreakMinutes = if (working) 30 else 0,
         )
 
     val callback = object : RoomDatabase.Callback() {
@@ -28,12 +29,12 @@ object Seed {
             types.forEach { t ->
                 db.execSQL(
                     "INSERT INTO shift_type (name, shortCode, colorArgb, start, `end`, alarmOffsetMinutes, " +
-                        "ringtoneUri, vibrate, snoozeMinutes, maxSnoozes, isWorking) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)",
+                        "ringtoneUri, vibrate, snoozeMinutes, maxSnoozes, isWorking, unpaidBreakMinutes) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)",
                     arrayOf<Any>(
                         t.name, t.shortCode, t.colorArgb, t.start.toSecondOfDay(), t.end.toSecondOfDay(),
                         t.alarmOffsetMinutes, if (t.vibrate) 1 else 0, t.snoozeMinutes, t.maxSnoozes,
-                        if (t.isWorking) 1 else 0,
+                        if (t.isWorking) 1 else 0, t.unpaidBreakMinutes,
                     ),
                 )
             }

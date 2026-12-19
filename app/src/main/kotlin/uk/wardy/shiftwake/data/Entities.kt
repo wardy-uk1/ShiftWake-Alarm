@@ -1,5 +1,6 @@
 package uk.wardy.shiftwake.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -26,16 +27,17 @@ data class ShiftTypeEntity(
     val snoozeMinutes: Int,
     val maxSnoozes: Int,
     val isWorking: Boolean,
+    @ColumnInfo(defaultValue = "30") val unpaidBreakMinutes: Int = 30,
 ) {
     fun toModel() = ShiftType(
         id, name, shortCode, colorArgb, start, end, alarmOffsetMinutes,
-        ringtoneUri, vibrate, snoozeMinutes, maxSnoozes, isWorking,
+        ringtoneUri, vibrate, snoozeMinutes, maxSnoozes, isWorking, unpaidBreakMinutes,
     )
 }
 
 fun ShiftType.toEntity() = ShiftTypeEntity(
     id, name, shortCode, colorArgb, start, end, alarmOffsetMinutes,
-    ringtoneUri, vibrate, snoozeMinutes, maxSnoozes, isWorking,
+    ringtoneUri, vibrate, snoozeMinutes, maxSnoozes, isWorking, unpaidBreakMinutes,
 )
 
 /** The single stored cycle (row id is always 1). [pattern] is a comma-separated list of shift type ids. */

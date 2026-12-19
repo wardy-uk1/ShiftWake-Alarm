@@ -70,7 +70,7 @@ const val PREVIEW_MS = 5_000L
 fun blankShiftType() = ShiftType(
     id = 0, name = "", shortCode = "", colorArgb = ShiftColours[0],
     start = LocalTime.of(9, 0), end = LocalTime.of(17, 0), alarmOffsetMinutes = 60,
-    ringtoneUri = null, vibrate = true, snoozeMinutes = 9, maxSnoozes = 3, isWorking = true,
+    ringtoneUri = null, vibrate = true, snoozeMinutes = 9, maxSnoozes = 3, isWorking = true, unpaidBreakMinutes = 30,
 )
 
 /** Edit or create one shift type (put it inside a scrolling parent). State lives in rememberSaveable, so it survives rotation. */
@@ -93,6 +93,7 @@ fun ShiftTypeEditor(
     var vibrate by rememberSaveable { mutableStateOf(initial.vibrate) }
     var snooze by rememberSaveable { mutableStateOf(initial.snoozeMinutes) }
     var maxSnoozes by rememberSaveable { mutableStateOf(initial.maxSnoozes) }
+    var unpaidBreak by rememberSaveable { mutableStateOf(initial.unpaidBreakMinutes) }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     var soundMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var pickingTime by rememberSaveable { mutableStateOf<Int?>(null) } // 0 = start, 1 = end
@@ -167,6 +168,11 @@ fun ShiftTypeEditor(
             display = { "$it min" }, onChange = { offset = it },
         )
 
+        Stepper(
+            label = "Unpaid break", value = unpaidBreak, range = 0..120, step = 5,
+            display = { "$it min" }, onChange = { unpaidBreak = it },
+        )
+
         Text("Sound", style = MaterialTheme.typography.titleMedium)
         Text(soundLabel(context, sound, vm), color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -207,7 +213,7 @@ fun ShiftTypeEditor(
                         name = name, shortCode = code, colorArgb = colour,
                         start = LocalTime.ofSecondOfDay(startSec.toLong()), end = LocalTime.ofSecondOfDay(endSec.toLong()),
                         alarmOffsetMinutes = offset, ringtoneUri = sound, vibrate = vibrate,
-                        snoozeMinutes = snooze, maxSnoozes = maxSnoozes,
+                        snoozeMinutes = snooze, maxSnoozes = maxSnoozes, unpaidBreakMinutes = unpaidBreak,
                     )
                     val problem = vm.saveShiftType(t)
                     if (problem == null) {

@@ -150,7 +150,7 @@ class NotesRepositoryTest {
         }
 
         val migrated = Room.databaseBuilder(context, ShiftWakeDb::class.java, "migrate-notes-test.db")
-            .addMigrations(ShiftWakeDb.MIGRATION_1_2, ShiftWakeDb.MIGRATION_2_3).allowMainThreadQueries().build()
+            .addMigrations(ShiftWakeDb.MIGRATION_1_2, ShiftWakeDb.MIGRATION_2_3, ShiftWakeDb.MIGRATION_3_4).allowMainThreadQueries().build()
         try {
             assertEquals(listOf("Early"), migrated.shiftTypes().getAll().map { it.name })
             assertEquals(listOf(1L), migrated.cycle().get()?.toModel()?.pattern)

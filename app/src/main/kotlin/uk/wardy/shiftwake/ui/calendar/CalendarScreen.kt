@@ -60,6 +60,7 @@ fun CalendarScreen(
     missing: Set<Perm>,
     onFix: () -> Unit,
     onImport: () -> Unit,
+    onPay: () -> Unit,
     onSettings: () -> Unit,
 ) {
     val month by vm.month.collectAsState()
@@ -103,6 +104,7 @@ fun CalendarScreen(
         FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = { onMarkHoliday(selected ?: vm.today) }) { Text("Add holiday") }
             TextButton(onClick = onImport) { Text("Import roster") }
+            TextButton(onClick = onPay) { Text("Hours & pay") }
             TextButton(onClick = onSettings) { Text("Settings") }
         }
         if (expanded) {

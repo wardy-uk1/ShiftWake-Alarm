@@ -16,6 +16,8 @@ data class ShiftType(
     val snoozeMinutes: Int,
     val maxSnoozes: Int,
     val isWorking: Boolean,
+    /** Minutes taken off each shift's length before pay and hours are worked out. */
+    val unpaidBreakMinutes: Int = if (isWorking) 30 else 0,
 ) {
     companion object {
         /** The app accent colour (amber, 0xFFFFB300) as an ARGB int. */

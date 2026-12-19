@@ -28,6 +28,7 @@ import uk.wardy.shiftwake.importer.DataStoreColumnMaps
 import uk.wardy.shiftwake.importer.ImportSources
 import uk.wardy.shiftwake.data.ShiftWakeDb
 import uk.wardy.shiftwake.ui.onboarding.SoundStore
+import uk.wardy.shiftwake.ui.pay.PayPrefs
 import uk.wardy.shiftwake.ui.theme.ThemeMode
 import uk.wardy.shiftwake.widget.GlanceWidgetUpdater
 import uk.wardy.shiftwake.widget.MidnightReceiver
@@ -53,6 +54,8 @@ class AppGraph(
     val repository: RotaRepository by lazy { RotaRepository(db) }
     /** Plain (credential-protected) prefs; the UI only runs after unlock. Holds the `onboarded` flag. */
     val settings: SharedPreferences by lazy { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    /** The pay settings (hourly rate and overtime) in [settings]. */
+    val payPrefs: PayPrefs by lazy { PayPrefs(settings) }
     /** The "No alarms on holidays" setting (default on; on if the prefs cannot be read yet). */
     fun skipHolidays(): Boolean = try {
         settings.getBoolean(PREF_SKIP_HOLIDAYS, true)

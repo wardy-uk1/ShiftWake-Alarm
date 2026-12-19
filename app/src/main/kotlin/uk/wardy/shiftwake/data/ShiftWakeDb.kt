@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [ShiftTypeEntity::class, CycleEntity::class, OverrideEntity::class, SkipEntity::class, HolidayEntity::class, DayNoteEntity::class],
-    version = 3,
+    version = 4,
 )
 @TypeConverters(Converters::class)
 abstract class ShiftWakeDb : RoomDatabase() {
@@ -42,9 +42,17 @@ abstract class ShiftWakeDb : RoomDatabase() {
             }
         }
 
+        /** Adds the per-shift-type unpaid break: 30 minutes for working types, 0 for the rest. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `shift_type` ADD COLUMN `unpaidBreakMinutes` INTEGER NOT NULL DEFAULT 30")
+                db.execSQL("UPDATE `shift_type` SET `unpaidBreakMinutes` = 0 WHERE `isWorking` = 0")
+            }
+        }
+
         fun create(context: Context): ShiftWakeDb =
             Room.databaseBuilder(context, ShiftWakeDb::class.java, "shiftwake.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3).addCallback(Seed.callback).build()
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).addCallback(Seed.callback).build()
 
         fun createInMemory(context: Context): ShiftWakeDb =
             Room.inMemoryDatabaseBuilder(context, ShiftWakeDb::class.java)

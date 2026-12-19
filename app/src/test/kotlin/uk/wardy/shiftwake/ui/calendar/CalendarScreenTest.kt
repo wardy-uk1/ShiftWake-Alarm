@@ -78,7 +78,7 @@ class CalendarScreenTest {
     }
 
     private fun show() = rule.setContent {
-        ShiftWakeTheme { CalendarScreen(vm, missing = emptySet(), onFix = {}, onImport = {}, onSettings = {}) }
+        ShiftWakeTheme { CalendarScreen(vm, missing = emptySet(), onFix = {}, onImport = {}, onPay = {}, onSettings = {}) }
     }
 
     @Test
