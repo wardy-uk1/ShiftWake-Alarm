@@ -1,6 +1,7 @@
 package uk.wardy.shiftwake.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -11,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,7 +26,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -35,6 +40,8 @@ import uk.wardy.shiftwake.ui.calendar.CalendarViewModel
 import uk.wardy.shiftwake.ui.holidays.HolidaysScreen
 import uk.wardy.shiftwake.ui.holidays.HolidaysViewModel
 import uk.wardy.shiftwake.ui.settings.AppearanceSetting
+import uk.wardy.shiftwake.ui.settings.BackupSection
+import uk.wardy.shiftwake.ui.settings.BackupViewModel
 import uk.wardy.shiftwake.ui.settings.ClockBackupSwitch
 import uk.wardy.shiftwake.ui.settings.SkipHolidaysSwitch
 import uk.wardy.shiftwake.ui.importer.ImportScreen
@@ -105,26 +112,32 @@ fun ShiftWakeNavHost(graph: AppGraph, modifier: Modifier = Modifier, nav: NavHos
             StatsScreen(statsVm, onBack = back, onSettings = { nav.navigate(Routes.SETTINGS) })
         }
         composable(Routes.SETTINGS) {
-            ScreenScaffold(title = "Settings", onBack = back) {
-                RosterNameField(graph.settings)
-                val themeMode by graph.themeModeFlow.collectAsState(graph.themeMode())
-                AppearanceSetting(themeMode) { graph.setThemeMode(it) }
-                Button(onClick = { nav.navigate(Routes.SETTINGS_SHIFT_TYPES) }, modifier = Modifier.fillMaxWidth()) { Text("Shift types") }
-                Button(onClick = { nav.navigate(Routes.SETTINGS_CYCLE) }, modifier = Modifier.fillMaxWidth()) { Text("Cycle") }
-                var skipHolidays by remember { mutableStateOf(graph.skipHolidays()) }
-                SkipHolidaysSwitch(skipHolidays) { skipHolidays = it; graph.setSkipHolidays(it) }
-                var backup by remember { mutableStateOf(graph.clockBackup.enabled()) }
-                var unsupported by remember { mutableStateOf(graph.clockBackup.unsupported()) }
-                ClockBackupSwitch(backup, unsupported) {
-                    backup = it
-                    graph.clockBackup.setEnabled(it)
-                    unsupported = graph.clockBackup.unsupported()
+            val snackbar = remember { SnackbarHostState() }
+            val backupVm: BackupViewModel = viewModel(factory = BackupViewModel.factory(graph, LocalContext.current))
+            Box(Modifier.fillMaxSize()) {
+                ScreenScaffold(title = "Settings", onBack = back) {
+                    RosterNameField(graph.settings)
+                    val themeMode by graph.themeModeFlow.collectAsState(graph.themeMode())
+                    AppearanceSetting(themeMode) { graph.setThemeMode(it) }
+                    Button(onClick = { nav.navigate(Routes.SETTINGS_SHIFT_TYPES) }, modifier = Modifier.fillMaxWidth()) { Text("Shift types") }
+                    Button(onClick = { nav.navigate(Routes.SETTINGS_CYCLE) }, modifier = Modifier.fillMaxWidth()) { Text("Cycle") }
+                    var skipHolidays by remember { mutableStateOf(graph.skipHolidays()) }
+                    SkipHolidaysSwitch(skipHolidays) { skipHolidays = it; graph.setSkipHolidays(it) }
+                    var backup by remember { mutableStateOf(graph.clockBackup.enabled()) }
+                    var unsupported by remember { mutableStateOf(graph.clockBackup.unsupported()) }
+                    ClockBackupSwitch(backup, unsupported) {
+                        backup = it
+                        graph.clockBackup.setEnabled(it)
+                        unsupported = graph.clockBackup.unsupported()
+                    }
+                    PaySettingsSection(graph.payPrefs)
+                    Button(onClick = { nav.navigate(Routes.PAY) }, modifier = Modifier.fillMaxWidth()) { Text("Hours & pay") }
+                    Button(onClick = { nav.navigate(Routes.STATS) }, modifier = Modifier.fillMaxWidth()) { Text("Stats") }
+                    Button(onClick = { nav.navigate(Routes.SETTINGS_HOLIDAYS) }, modifier = Modifier.fillMaxWidth()) { Text("Holidays") }
+                    Button(onClick = { nav.navigate(Routes.PERMISSIONS) }, modifier = Modifier.fillMaxWidth()) { Text("Permissions") }
+                    BackupSection(backupVm, snackbar)
                 }
-                PaySettingsSection(graph.payPrefs)
-                Button(onClick = { nav.navigate(Routes.PAY) }, modifier = Modifier.fillMaxWidth()) { Text("Hours & pay") }
-                Button(onClick = { nav.navigate(Routes.STATS) }, modifier = Modifier.fillMaxWidth()) { Text("Stats") }
-                Button(onClick = { nav.navigate(Routes.SETTINGS_HOLIDAYS) }, modifier = Modifier.fillMaxWidth()) { Text("Holidays") }
-                Button(onClick = { nav.navigate(Routes.PERMISSIONS) }, modifier = Modifier.fillMaxWidth()) { Text("Permissions") }
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
             }
         }
         composable(Routes.SETTINGS_HOLIDAYS) {

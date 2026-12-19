@@ -18,6 +18,8 @@ import kotlinx.coroutines.launch
 import uk.wardy.shiftwake.alarm.AlarmScheduler
 import uk.wardy.shiftwake.alarm.NextAlarmNotifier
 import uk.wardy.shiftwake.alarm.SnoozeStore
+import uk.wardy.shiftwake.backup.BackupRestorer
+import uk.wardy.shiftwake.backup.BackupWriter
 import uk.wardy.shiftwake.backup.ClockBackupExecutor
 import uk.wardy.shiftwake.backup.ClockBackupStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -116,6 +118,24 @@ class AppGraph(
             fullScreenAllowed = fullScreenAllowedOverride ?: ::fullScreenIntentAllowed,
         )
     }
+    val backupWriter: BackupWriter by lazy {
+        BackupWriter(db, sounds, settings, clockBackupStore, appVersionName(), clock)
+    }
+
+    /** After a restore it re-plans the alarm, then brings the Clock-app backup alarm into line. */
+    val backupRestorer: BackupRestorer by lazy {
+        BackupRestorer(db, sounds, settings, clockBackupStore, afterRestore = {
+            requestReschedule().join()
+            clockBackup.syncForeground()
+        })
+    }
+
+    private fun appVersionName(): String = try {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    } catch (e: Exception) {
+        null
+    } ?: "unknown"
+
     val scheduler: AlarmScheduler by lazy {
         AlarmScheduler(context, repository, snoozes, clock, zone, notifier, widget = widgetUpdater, skipHolidays = ::skipHolidays)
     }

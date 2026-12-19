@@ -20,6 +20,9 @@ interface ShiftTypeDao {
 
     @Query("DELETE FROM shift_type WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("DELETE FROM shift_type")
+    suspend fun clear()
 }
 
 @Dao
@@ -32,6 +35,9 @@ interface CycleDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun set(c: CycleEntity)
+
+    @Query("DELETE FROM cycle")
+    suspend fun clear()
 }
 
 @Dao
@@ -56,6 +62,9 @@ interface OverrideDao {
 
     @Query("SELECT COUNT(*) FROM day_override WHERE shiftTypeId = :typeId")
     suspend fun countUsing(typeId: Long): Int
+
+    @Query("DELETE FROM day_override")
+    suspend fun clear()
 }
 
 @Dao
@@ -71,12 +80,21 @@ interface SkipDao {
 
     @Query("DELETE FROM skip WHERE date = :date")
     suspend fun remove(date: LocalDate)
+
+    @Query("DELETE FROM skip")
+    suspend fun clear()
 }
 
 @Dao
 interface HolidayDao {
     @Query("SELECT * FROM holidays ORDER BY start, id")
     fun observeAll(): Flow<List<HolidayEntity>>
+
+    @Query("SELECT * FROM holidays ORDER BY start, id")
+    suspend fun getAll(): List<HolidayEntity>
+
+    @Query("DELETE FROM holidays")
+    suspend fun clear()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(h: HolidayEntity): Long
@@ -89,6 +107,12 @@ interface HolidayDao {
 interface DayNoteDao {
     @Query("SELECT * FROM day_notes ORDER BY date")
     fun observeAll(): Flow<List<DayNoteEntity>>
+
+    @Query("SELECT * FROM day_notes ORDER BY date")
+    suspend fun getAll(): List<DayNoteEntity>
+
+    @Query("DELETE FROM day_notes")
+    suspend fun clear()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(n: DayNoteEntity)

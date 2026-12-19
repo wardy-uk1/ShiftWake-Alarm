@@ -47,6 +47,22 @@ class SoundStore(private val context: Context) {
         return Uri.fromFile(target).toString()
     }
 
+    /** Stores [bytes] as a new copied file named after [displayName] and returns its file Uri string. */
+    fun store(displayName: String, bytes: ByteArray): String {
+        dir.mkdirs()
+        val target = File(dir, "${UUID.randomUUID().toString().take(8)}$SEPARATOR${sanitise(displayName)}")
+        try {
+            target.writeBytes(bytes)
+        } catch (e: Exception) {
+            target.delete()
+            throw e
+        }
+        return Uri.fromFile(target).toString()
+    }
+
+    /** The file behind [uri] if it is one of the files this store copied, else null. */
+    fun fileFor(uri: String?): File? = if (owns(uri)) fileOf(uri) else null
+
     /** True if [uri] is one of the files this store copied. */
     fun owns(uri: String?): Boolean {
         val file = fileOf(uri) ?: return false
