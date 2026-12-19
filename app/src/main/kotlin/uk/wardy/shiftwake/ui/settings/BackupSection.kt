@@ -3,6 +3,7 @@ package uk.wardy.shiftwake.ui.settings
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -24,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -59,6 +62,8 @@ data class BackupUi(
     /** Set while the user is asked to confirm a restore. */
     val pending: BackupSummary? = null,
     val busy: Boolean = false,
+    /** True while a restore is being applied; Back is blocked then. */
+    val applying: Boolean = false,
 )
 
 /** Save and restore for the Backup & restore settings section. Files are opened through [openIn] and [openOut]. */
@@ -70,6 +75,8 @@ class BackupViewModel(
     private val today: () -> LocalDate,
     private val openIn: (Uri) -> InputStream?,
     private val openOut: (Uri) -> OutputStream?,
+    /** Best-effort removal of the empty or partial file a failed save leaves behind. */
+    private val discard: (Uri) -> Unit = {},
 ) : ViewModel() {
     private val _ui = MutableStateFlow(BackupUi(lastBackup = storedLastBackup()))
     val ui: StateFlow<BackupUi> = _ui
@@ -78,6 +85,11 @@ class BackupViewModel(
 
     /** One-off messages for the snackbar. */
     val messages = _messages.receiveAsFlow()
+
+    private val _restoredCount = MutableStateFlow(0)
+
+    /** Goes up by one each time a restore has been applied. */
+    val restoredCount: StateFlow<Int> = _restoredCount
 
     private var plan: BackupPlan? = null
 
@@ -105,7 +117,8 @@ class BackupViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                "Couldn't save the backup"
+                try { discard(uri) } catch (_: Exception) { }
+                if (e is BackupException) e.message ?: "Couldn't save the backup" else "Couldn't save the backup"
             }
             _ui.update { it.copy(busy = false) }
             _messages.trySend(message)
@@ -121,8 +134,9 @@ class BackupViewModel(
                 val read = withContext(Dispatchers.IO) {
                     (openIn(uri) ?: throw java.io.IOException("Can't open that file.")).use { BackupReader.read(it, zone) }
                 }
+                val current = restorer.currentCounts()
                 plan = read
-                _ui.update { it.copy(busy = false, pending = read.summary(zone)) }
+                _ui.update { it.copy(busy = false, pending = read.summary(zone, current)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: BackupException) {
@@ -143,17 +157,18 @@ class BackupViewModel(
     fun confirmRestore() {
         val p = plan ?: return
         plan = null
-        _ui.update { it.copy(pending = null, busy = true) }
+        _ui.update { it.copy(pending = null, busy = true, applying = true) }
         viewModelScope.launch {
             val message = try {
-                restorer.restore(p)
-                "Backup restored"
+                val result = restorer.restore(p)
+                _restoredCount.update { it + 1 }
+                if (result.settingsApplied) "Backup restored" else "Backup restored, but some settings couldn't be applied"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 "Couldn't restore the backup. Nothing was changed."
             }
-            _ui.update { it.copy(busy = false) }
+            _ui.update { it.copy(busy = false, applying = false) }
             _messages.trySend(message)
         }
     }
@@ -166,10 +181,48 @@ class BackupViewModel(
                     graph.backupWriter, graph.backupRestorer, graph.settings, graph.zone,
                     today = { LocalDate.now(graph.clock.withZone(graph.zone)) },
                     openIn = { resolver.openInputStream(it) },
-                    openOut = { resolver.openOutputStream(it, "wt") },
+                    openOut = { uri ->
+                        try {
+                            resolver.openOutputStream(uri, "wt")
+                        } catch (e: Exception) {
+                            resolver.openOutputStream(uri, "w")
+                        }
+                    },
+                    discard = { uri -> DocumentsContract.deleteDocument(resolver, uri) },
                 )
             }
         }
+    }
+}
+
+/** Opens the file picker for a backup to restore; the result is checked and confirmed by [vm]. */
+@Composable
+fun rememberRestorePicker(vm: BackupViewModel): () -> Unit {
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { vm.load(it) }
+    return { restore.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+}
+
+/** The confirmation dialog, and a "Restoring…" dialog that can't be dismissed while the restore is applied. */
+@Composable
+fun RestoreDialogs(vm: BackupViewModel) {
+    val ui by vm.ui.collectAsState()
+    ui.pending?.let { summary ->
+        AlertDialog(
+            onDismissRequest = vm::cancelRestore,
+            title = { Text("Restore backup?") },
+            text = { Text(summary.message()) },
+            confirmButton = { TextButton(onClick = vm::confirmRestore) { Text("Restore") } },
+            dismissButton = { TextButton(onClick = vm::cancelRestore) { Text("Cancel") } },
+        )
+    }
+    if (ui.applying) {
+        AlertDialog(
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            title = { Text("Restoring…") },
+            text = { CircularProgressIndicator() },
+            confirmButton = {},
+        )
     }
 }
 
@@ -180,7 +233,7 @@ fun BackupSection(vm: BackupViewModel, snackbar: SnackbarHostState) {
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
 
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { vm.save(it) }
-    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { vm.load(it) }
+    val pickRestore = rememberRestorePicker(vm)
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Backup & restore", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
@@ -197,19 +250,10 @@ fun BackupSection(vm: BackupViewModel, snackbar: SnackbarHostState) {
             Text("Save backup…")
         }
         OutlinedButton(
-            onClick = { restore.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+            onClick = pickRestore,
             enabled = !ui.busy,
             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
         ) { Text("Restore from backup…") }
     }
-
-    ui.pending?.let { summary ->
-        AlertDialog(
-            onDismissRequest = vm::cancelRestore,
-            title = { Text("Restore backup?") },
-            text = { Text(summary.message()) },
-            confirmButton = { TextButton(onClick = vm::confirmRestore) { Text("Restore") } },
-            dismissButton = { TextButton(onClick = vm::cancelRestore) { Text("Cancel") } },
-        )
-    }
+    RestoreDialogs(vm)
 }

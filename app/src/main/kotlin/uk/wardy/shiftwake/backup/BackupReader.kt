@@ -39,6 +39,7 @@ object BackupReader {
     private fun readEntries(input: InputStream): Map<String, ByteArray> {
         val out = linkedMapOf<String, ByteArray>()
         var total = 0L
+        var count = 0
         try {
             ZipInputStream(input).use { zip ->
                 while (true) {
@@ -46,6 +47,7 @@ object BackupReader {
                     val name = e.name
                     if (isUnsafe(name)) throw BackupException(BackupException.Kind.UNSAFE, "That backup file isn't safe to open.")
                     if (e.isDirectory) continue
+                    if (++count > MAX_BACKUP_ENTRIES) throw BackupException(BackupException.Kind.TOO_BIG, "That backup file has too many files.")
                     val limit = when {
                         name == BACKUP_JSON -> MAX_BACKUP_JSON_BYTES
                         name.startsWith(BACKUP_SOUNDS_DIR) && name.length > BACKUP_SOUNDS_DIR.length && '/' !in name.removePrefix(BACKUP_SOUNDS_DIR) ->
@@ -97,9 +99,11 @@ object BackupReader {
         }
     }
 
-    private fun invalid(why: String) = BackupException(BackupException.Kind.INVALID, "That backup file is damaged or incomplete. $why")
+    internal fun invalid(why: String) =
+        BackupException(BackupException.Kind.INVALID, "That backup file is damaged or incomplete. $why", detail = why)
 
-    private fun validate(file: BackupFile, soundNames: Set<String>) {
+    /** Throws [BackupException] (INVALID) unless [file] can be restored given the sound files present. */
+    internal fun validate(file: BackupFile, soundNames: Set<String>) {
         try {
             checkAll(file, soundNames)
         } catch (e: BackupException) {

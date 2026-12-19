@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 and older: with only requireFlags includes, cloud backup saves nothing; a
-     device-to-device transfer keeps the database, the settings and the imported alarm sounds. -->
+<!-- Android 8.0 and 8.1 ignore requireFlags, so these rules save nothing at all. Android 9 to 11 use
+     res/xml-v28/backup_rules.xml, which keeps data only for a device-to-device transfer. -->
 <full-backup-content>
-    <include domain="database" path="." requireFlags="deviceToDeviceTransfer" />
-    <include domain="sharedpref" path="settings.xml" requireFlags="deviceToDeviceTransfer" />
-    <include domain="device_file" path="sounds" requireFlags="deviceToDeviceTransfer" />
+    <exclude domain="root" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
+    <exclude domain="device_root" path="." />
+    <exclude domain="device_file" path="." />
+    <exclude domain="device_database" path="." />
+    <exclude domain="device_sharedpref" path="." />
 </full-backup-content>

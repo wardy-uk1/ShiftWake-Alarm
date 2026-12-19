@@ -4,9 +4,11 @@ import android.app.AlarmManager
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -326,7 +328,7 @@ class BackupTest {
     }
 
     @Test
-    fun confirmationSummaryCounts() = runBlocking {
+    fun confirmationShowsCurrentAndBackupCounts() = runBlocking {
         val db = graph.db
         val early = db.shiftTypes().getAll().first { it.name == "Early" }
         db.cycle().set(Cycle(LocalDate.of(2026, 12, 19), listOf(early.id)).toEntity())
@@ -340,19 +342,120 @@ class BackupTest {
         db.skips().add(SkipEntity(LocalDate.of(2027, 2, 1))) // same day as an override: still one changed day
         repeat(3) { i -> db.holidays().upsert(HolidayEntity(0, LocalDate.of(2027, 7, 1 + i * 10), LocalDate.of(2027, 7, 3 + i * 10), null)) }
         repeat(5) { i -> db.notes().upsert(DayNoteEntity(LocalDate.of(2027, 8, 1 + i), "n$i", 1)) }
+        val bytes = export()
 
-        val summary = read(export()).summary(zone)
-        assertEquals(6, summary.shiftTypes)
-        assertEquals(41, summary.changedDays)
-        assertEquals(3, summary.holidays)
-        assertEquals(5, summary.notes)
+        // Live data differs: no cycle, one holiday fewer.
+        db.cycle().clear()
+        db.holidays().delete(db.holidays().getAll().first().id)
+
+        val summary = read(bytes).summary(zone, restorer().currentCounts())
         assertEquals(
-            "This will replace your 6 shift types, cycle, 41 changed days, 3 holidays and 5 notes with the backup from 19 Dec 2026. Continue?",
+            "This will replace your current data (6 shift types, no cycle, 41 changed days, 2 holidays, 5 notes) " +
+                "with the backup from 19 Dec 2026 (6 shift types, a cycle, 41 changed days, 3 holidays, 5 notes). Continue?",
             summary.message(),
         )
+        val one = BackupCounts(1, true, 1, 1, 1)
         assertEquals(
-            "This will replace your 1 shift type, cycle, 1 changed day, 1 holiday and 1 note with the backup from 1 Jan 2027. Continue?",
-            BackupSummary(1, 1, 1, 1, LocalDate.of(2027, 1, 1)).message(),
+            "This will replace your current data (1 shift type, a cycle, 1 changed day, 1 holiday, 1 note) " +
+                "with the backup from 1 Jan 2027 (1 shift type, a cycle, 1 changed day, 1 holiday, 1 note). Continue?",
+            BackupSummary(one, one, LocalDate.of(2027, 1, 1)).message(),
         )
+    }
+
+    @Test
+    fun restoreRejectsTooManyEntries() {
+        val entries = (0..100).associate { "sounds/s$it.mp3" to byteArrayOf(1) } + ("backup.json" to ByteArray(2))
+        assertEquals(BackupException.Kind.TOO_BIG, kindOf { read(zipOf(entries)) })
+    }
+
+    @Test
+    fun cancellationAfterCommitKeepsSounds() = runBlocking {
+        populate()
+        val bytes = export()
+        wipe()
+        val plan = read(bytes)
+        lateinit var job: kotlinx.coroutines.Job
+        job = launch(kotlinx.coroutines.Dispatchers.Default) {
+            restorer { if (it == BackupRestorer.Stage.ROWS_WRITTEN) job.cancel() }.restore(plan)
+        }
+        job.join()
+        assertTrue(job.isCancelled)
+        // The commit happened, so the restored shift type's sound must still be on disk.
+        val uri = graph.db.shiftTypes().getAll().first { it.name == "Early" }.ringtoneUri!!
+        assertTrue(graph.sounds.owns(uri))
+        assertEquals(soundBytes.toList(), File(android.net.Uri.parse(uri).path!!).readBytes().toList())
+    }
+
+    @Test
+    fun prefsCommitFailureReportsPartial() = runBlocking {
+        populate()
+        val plan = read(export())
+        val failing = object : android.content.SharedPreferences by graph.settings {
+            override fun edit(): android.content.SharedPreferences.Editor {
+                val e = graph.settings.edit()
+                return object : android.content.SharedPreferences.Editor by e {
+                    override fun commit() = false
+                }
+            }
+        }
+        val result = BackupRestorer(graph.db, graph.sounds, failing, graph.clockBackupStore).restore(plan)
+        assertFalse(result.settingsApplied)
+        assertEquals(6, graph.db.shiftTypes().getAll().size) // the rota did restore
+        assertTrue(restorer().restore(plan).settingsApplied)
+    }
+
+    @Test
+    fun rescheduleFailureStillReportsRestored() = runBlocking {
+        populate()
+        val plan = read(export())
+        graph.db.notes().clear()
+        val result = BackupRestorer(graph.db, graph.sounds, graph.settings, graph.clockBackupStore, afterRestore = { error("no alarms") })
+            .restore(plan)
+        assertTrue(result.settingsApplied)
+        assertEquals(1, graph.db.notes().getAll().size)
+    }
+
+    @Test
+    fun restoreKeepsSettingsAbsentFromTheBackup() = runBlocking {
+        val bytes = editJson(export()) { it.replace(",\"onboarded\":true", "").replace("\"onboarded\":true,", "") }
+        graph.settings.edit().putBoolean(PREF_ONBOARDED, true).putString(PREF_ROSTER_NAME, "Keep Me").commit()
+        val plan = read(bytes)
+        assertNull(plan.file.data.settings.onboarded)
+        restorer().restore(plan)
+        assertTrue(graph.settings.getBoolean(PREF_ONBOARDED, false))
+    }
+
+    @Test
+    fun restoreKeepsPendingSnooze() = runBlocking {
+        populate()
+        val plan = read(export())
+        val at = TestShiftWakeApp.TEST_NOW.plusSeconds(1800)
+        graph.snoozes.set(at, LocalDate.of(2026, 12, 18), LocalTime.of(21, 0), 1)
+        restorer().restore(plan)
+        // Safer for a wake-up app: a snooze that is already running is left alone.
+        assertEquals(at, graph.snoozes.get()?.at)
+        graph.snoozes.clear()
+    }
+
+    @Test
+    fun oversizedSoundsBlockSave() = runBlocking {
+        val big = ByteArray(18 * 1024 * 1024)
+        val types = graph.db.shiftTypes().getAll().take(3)
+        types.forEach { graph.db.shiftTypes().upsert(it.copy(ringtoneUri = graph.sounds.store("big-${it.name}.mp3", big))) }
+        val out = ByteArrayOutputStream()
+        val e = try { writer().write(out); null } catch (e: BackupException) { e }
+        assertEquals(BackupException.Kind.TOO_BIG, e?.kind)
+        assertEquals("Can't back up: your sounds are too large (over 50 MB). Remove a sound and try again.", e?.message)
+        assertEquals(0, out.size())
+    }
+
+    @Test
+    fun invalidStateBlockSave() = runBlocking {
+        graph.db.cycle().set(Cycle(LocalDate.of(2026, 12, 19), listOf(999L)).toEntity())
+        val out = ByteArrayOutputStream()
+        val e = try { writer().write(out); null } catch (e: BackupException) { e }
+        assertEquals(BackupException.Kind.INVALID, e?.kind)
+        assertTrue(e!!.message!!.startsWith("Can't back up: your data has a problem ("))
+        assertEquals(0, out.size())
     }
 }

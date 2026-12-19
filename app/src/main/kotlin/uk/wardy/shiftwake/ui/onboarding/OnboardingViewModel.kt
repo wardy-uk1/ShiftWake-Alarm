@@ -74,6 +74,9 @@ class OnboardingViewModel(
 
     val today: LocalDate get() = LocalDate.now(clock.withZone(zone))
 
+    /** True once setup has finished (or a restored backup says it had). */
+    fun isOnboarded(): Boolean = prefs.getBoolean(PREF_ONBOARDED, false)
+
     /** Replaces the draft with the saved cycle (or an empty one); Settings does this each time it opens the cycle. */
     fun loadSaved(): Job = viewModelScope.launch {
         val saved = repo.currentCycle()?.takeIf { it.pattern.isNotEmpty() }

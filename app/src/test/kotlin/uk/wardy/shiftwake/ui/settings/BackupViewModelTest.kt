@@ -67,7 +67,7 @@ class BackupViewModelTest {
         vm.load(file)
         awaitUntil("summary") { vm.ui.value.pending != null }
         assertEquals("Someone Else", graph.settings.getString(PREF_ROSTER_NAME, null))
-        assertTrue(vm.ui.value.pending!!.message().startsWith("This will replace your 6 shift types"))
+        assertTrue(vm.ui.value.pending!!.message().startsWith("This will replace your current data (6 shift types"))
         vm.confirmRestore()
         awaitUntil("restore") { "Backup restored" in messages }
         assertEquals("Jamie Rivers", graph.settings.getString(PREF_ROSTER_NAME, null))
@@ -88,5 +88,48 @@ class BackupViewModelTest {
         awaitUntil("error") { messages.isNotEmpty() }
         assertEquals("That isn't a ShiftWake backup file.", messages.single())
         assertNull(vm.ui.value.pending)
+    }
+
+    @Test
+    fun failedSaveDiscardsThePartialFileAndSaysWhy() {
+        val discarded = CopyOnWriteArrayList<Uri>()
+        val broken = object : java.io.OutputStream() {
+            override fun write(b: Int) = throw java.io.IOException("disk full")
+        }
+        val vm = BackupViewModel(
+            graph.backupWriter, graph.backupRestorer, graph.settings, graph.zone, { LocalDate.of(2026, 12, 19) },
+            openIn = { null }, openOut = { broken }, discard = { discarded += it },
+        )
+        val messages = CopyOnWriteArrayList<String>()
+        CoroutineScope(Dispatchers.Unconfined).launch { vm.messages.collect { messages += it } }
+        vm.save(file)
+        awaitUntil("error") { messages.isNotEmpty() }
+        assertEquals("Couldn't save the backup", messages.single())
+        assertEquals(listOf(file), discarded.toList())
+        assertNull(vm.ui.value.lastBackup)
+    }
+
+    @Test
+    fun partialRestoreSaysSettingsWereNotApplied() {
+        readable = ByteArrayOutputStream().also { out -> kotlinx.coroutines.runBlocking { graph.backupWriter.write(out) } }.toByteArray()
+        val failing = object : android.content.SharedPreferences by graph.settings {
+            override fun edit(): android.content.SharedPreferences.Editor {
+                val e = graph.settings.edit()
+                return object : android.content.SharedPreferences.Editor by e { override fun commit() = false }
+            }
+        }
+        val vm = BackupViewModel(
+            graph.backupWriter,
+            uk.wardy.shiftwake.backup.BackupRestorer(graph.db, graph.sounds, failing, graph.clockBackupStore),
+            graph.settings, graph.zone, { LocalDate.of(2026, 12, 19) },
+            openIn = { ByteArrayInputStream(readable) }, openOut = { saved },
+        )
+        val messages = CopyOnWriteArrayList<String>()
+        CoroutineScope(Dispatchers.Unconfined).launch { vm.messages.collect { messages += it } }
+        vm.load(file)
+        awaitUntil("summary") { vm.ui.value.pending != null }
+        vm.confirmRestore()
+        awaitUntil("restore") { messages.isNotEmpty() }
+        assertEquals("Backup restored, but some settings couldn't be applied", messages.single())
     }
 }

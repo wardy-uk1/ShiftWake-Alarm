@@ -56,7 +56,6 @@ import uk.wardy.shiftwake.ui.pay.PaySettingsSection
 import uk.wardy.shiftwake.ui.pay.PayViewModel
 import uk.wardy.shiftwake.ui.stats.StatsScreen
 import uk.wardy.shiftwake.ui.stats.StatsViewModel
-import uk.wardy.shiftwake.ui.permissions.PermissionsBanner
 import uk.wardy.shiftwake.ui.permissions.PermissionsScreen
 import uk.wardy.shiftwake.ui.permissions.rememberPermissionStatus
 
@@ -81,7 +80,8 @@ fun ShiftWakeNavHost(graph: AppGraph, modifier: Modifier = Modifier, nav: NavHos
 
     NavHost(nav, startDestination = start, modifier = modifier) {
         composable(Routes.ONBOARDING) {
-            OnboardingFlow(vm, onFinished = {
+            val backupVm: BackupViewModel = viewModel(factory = BackupViewModel.factory(graph, LocalContext.current))
+            OnboardingFlow(vm, backupVm, onFinished = {
                 nav.navigate(Routes.CALENDAR) { popUpTo(Routes.ONBOARDING) { inclusive = true } }
             })
         }

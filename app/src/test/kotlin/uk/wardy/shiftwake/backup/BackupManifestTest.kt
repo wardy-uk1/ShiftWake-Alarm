@@ -57,13 +57,29 @@ class BackupManifestTest {
         )
     }
 
+    private fun fileRules(path: String): List<List<String>> {
+        val f = listOf(path, "app/$path").map(::File).first { it.isFile }
+        val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(f)
+        val nodes = doc.documentElement.childNodes
+        return (0 until nodes.length).map { nodes.item(it) }.filterIsInstance<org.w3c.dom.Element>().map {
+            listOf(it.tagName, it.getAttribute("domain"), it.getAttribute("path"), it.getAttribute("requireFlags"))
+        }
+    }
+
     @Test
-    fun legacyRulesOnlyIncludeOnDeviceTransfer() {
-        val rules = rules(R.xml.backup_rules)
-        assertTrue(rules.all { it[1] == "include" && it[4] == "deviceToDeviceTransfer" })
+    fun legacyRulesExcludeEverythingBelowApi28() {
+        val rules = fileRules("src/main/res/xml/backup_rules.xml")
+        assertTrue(rules.all { it[0] == "exclude" && it[2] == "." && it[3].isEmpty() })
+        assertEquals(allDomains, rules.map { it[1] }.toSet())
+    }
+
+    @Test
+    fun api28RulesOnlyIncludeOnDeviceTransfer() {
+        val rules = fileRules("src/main/res/xml-v28/backup_rules.xml")
+        assertTrue(rules.all { it[0] == "include" && it[3] == "deviceToDeviceTransfer" })
         assertEquals(
             setOf("database" to ".", "sharedpref" to "settings.xml", "device_file" to "sounds"),
-            rules.map { it[2] to it[3] }.toSet(),
+            rules.map { it[1] to it[2] }.toSet(),
         )
     }
 

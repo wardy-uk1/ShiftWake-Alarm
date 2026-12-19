@@ -19,6 +19,9 @@ const val MAX_BACKUP_BYTES = 50L * 1024 * 1024
 const val MAX_BACKUP_JSON_BYTES = 5L * 1024 * 1024
 const val MAX_BACKUP_SOUND_BYTES = 20L * 1024 * 1024
 
+/** Most files in a backup zip (backup.json and the sounds). */
+const val MAX_BACKUP_ENTRIES = 100
+
 private val TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
 private val DATE_LABEL = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
@@ -29,7 +32,13 @@ internal fun String.toBackupTime(): LocalTime = LocalTime.parse(this, TIME_FORMA
 fun LocalDate.toBackupLabel(): String = format(DATE_LABEL)
 
 /** Why a backup file was refused. The message is plain English for the user. */
-class BackupException(val kind: Kind, message: String, cause: Throwable? = null) : Exception(message, cause) {
+class BackupException(
+    val kind: Kind,
+    message: String,
+    cause: Throwable? = null,
+    /** The specific problem, when [kind] is INVALID. */
+    val detail: String? = null,
+) : Exception(message, cause) {
     enum class Kind { NOT_A_BACKUP, TOO_NEW, TOO_BIG, UNSAFE, INVALID }
 }
 
@@ -110,30 +119,31 @@ data class SettingsDto(
 
 /** A validated backup: the data, plus the bytes of every own-music sound it references, by zip file name. */
 class BackupPlan(val file: BackupFile, val sounds: Map<String, ByteArray>) {
-    fun summary(zone: java.time.ZoneId): BackupSummary {
+    fun counts(): BackupCounts {
         val d = file.data
-        val days = d.overrides.map { it.date }.toSet() + d.skips
-        return BackupSummary(
-            shiftTypes = d.shiftTypes.size,
-            changedDays = days.size,
-            holidays = d.holidays.size,
-            notes = d.notes.size,
-            createdOn = java.time.Instant.parse(file.createdAt).atZone(zone).toLocalDate(),
-        )
+        return BackupCounts(d.shiftTypes.size, d.cycle != null, (d.overrides.map { it.date }.toSet() + d.skips).size, d.holidays.size, d.notes.size)
     }
+
+    fun summary(zone: java.time.ZoneId, current: BackupCounts) = BackupSummary(
+        current, counts(), java.time.Instant.parse(file.createdAt).atZone(zone).toLocalDate(),
+    )
 }
 
-/** What a restore will replace, for the confirmation dialog. */
-data class BackupSummary(
-    val shiftTypes: Int,
-    val changedDays: Int,
-    val holidays: Int,
-    val notes: Int,
-    val createdOn: LocalDate,
-) {
-    fun message(): String =
-        "This will replace your ${count(shiftTypes, "shift type")}, cycle, ${count(changedDays, "changed day")}, " +
-            "${count(holidays, "holiday")} and ${count(notes, "note")} with the backup from ${createdOn.toBackupLabel()}. Continue?"
+/** How much rota data there is; "changed days" are the distinct dates with an override or a skip. */
+data class BackupCounts(val shiftTypes: Int, val hasCycle: Boolean, val changedDays: Int, val holidays: Int, val notes: Int) {
+    fun describe(): String =
+        "${count(shiftTypes, "shift type")}, ${if (hasCycle) "a cycle" else "no cycle"}, ${count(changedDays, "changed day")}, " +
+            "${count(holidays, "holiday")}, ${count(notes, "note")}"
 
     private fun count(n: Int, noun: String) = if (n == 1) "1 $noun" else "$n ${noun}s"
 }
+
+/** What a restore will replace, for the confirmation dialog. */
+data class BackupSummary(val current: BackupCounts, val backup: BackupCounts, val createdOn: LocalDate) {
+    fun message(): String =
+        "This will replace your current data (${current.describe()}) with the backup from ${createdOn.toBackupLabel()} " +
+            "(${backup.describe()}). Continue?"
+}
+
+/** [settingsApplied] is false if the settings couldn't be saved after the rota was restored. */
+data class RestoreResult(val settingsApplied: Boolean)
