@@ -6,6 +6,10 @@ plugins {
 }
 
 android {
+    lint {
+        error += "NewApi"
+        abortOnError = true
+    }
     namespace = "uk.wardy.shiftwake"
     compileSdk = 35
 

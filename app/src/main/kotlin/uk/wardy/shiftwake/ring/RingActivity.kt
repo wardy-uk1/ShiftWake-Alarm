@@ -1,9 +1,11 @@
 package uk.wardy.shiftwake.ring
 
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 
@@ -11,25 +13,35 @@ import androidx.compose.runtime.getValue
 class RingActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setShowWhenLocked(true)
-        setTurnScreenOn(true)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD or
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+            )
+        }
         setContent {
             val ui by RingService.state.collectAsState()
             val current = ui
-            if (current == null) {
-                finish() // nothing is ringing (service already stopped)
-            } else {
+            // Nothing ringing (service already stopped): leave.
+            LaunchedEffect(current == null) { if (current == null) finish() }
+            if (current != null) {
                 RingScreen(
                     current,
-                    onDismiss = { send(RingService.ACTION_DISMISS) },
-                    onSnooze = { send(RingService.ACTION_SNOOZE) },
+                    onDismiss = { send(RingService.ACTION_DISMISS, current) },
+                    onSnooze = { send(RingService.ACTION_SNOOZE, current) },
                 )
             }
         }
     }
 
-    private fun send(action: String) {
-        startService(RingService.actionIntent(this, action))
+    private fun send(action: String, ui: RingUi) {
+        startService(RingService.actionIntent(this, action, ui.shiftDate.toEpochDay(), ui.start.toSecondOfDay(), ui.snoozeCount))
     }
 }

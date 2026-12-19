@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -33,17 +34,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import uk.wardy.shiftwake.R
 import uk.wardy.shiftwake.ShiftWakeApp
 import java.time.LocalDate
 import java.time.LocalTime
 
 /** What [RingActivity] shows; published by [RingService] (same process) while an alarm is ringing. */
-data class RingUi(val label: String, val start: LocalTime, val canSnooze: Boolean, val snoozeMinutes: Int)
+data class RingUi(
+    val label: String,
+    val shiftDate: LocalDate,
+    val start: LocalTime,
+    val snoozeCount: Int,
+    val canSnooze: Boolean,
+    val snoozeMinutes: Int,
+)
 
 /**
  * Rings an alarm: looping alarm sound ramping 20% to 100% over 30 s, optional vibration, a wake lock and a
  * full-screen-intent notification. Direct-boot aware and database-free unless the DB happens to be readable:
  * if the shift type cannot be read it rings with [RingConfig.fallback]. After 10 minutes it counts as a snooze.
+ * Snooze/Dismiss intents carry the identity of the alarm they were meant for and are ignored if it is not the
+ * one ringing now.
  */
 class RingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -51,7 +62,14 @@ class RingService : Service() {
     private var player: MediaPlayer? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
-    private var shiftDate: LocalDate = LocalDate.EPOCH
+    private var ringing = false
+    /** Bumped by every [begin]; an older alarm's completion must not stop a newer ring. */
+    private var generation = 0
+    private var volume = START_VOLUME
+    private var candidateIndex = -1
+    private var candidates: List<Candidate> = emptyList()
+
+    private var shiftDate: LocalDate = LocalDate.ofEpochDay(0)
     private var shiftStart: LocalTime = LocalTime.MIDNIGHT
     private var snoozeCount = 0
     private var config = RingConfig.fallback(null)
@@ -70,15 +88,27 @@ class RingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_SNOOZE -> scope.launch { snoozeNow() }
-            ACTION_DISMISS -> scope.launch { dismissNow() }
+            ACTION_SNOOZE, ACTION_DISMISS -> handleAction(intent)
             else -> begin(intent)
         }
         return START_NOT_STICKY
     }
 
+    private fun handleAction(intent: Intent) {
+        val matches = ringing &&
+            intent.getLongExtra(EXTRA_SHIFT_DATE, Long.MIN_VALUE) == shiftDate.toEpochDay() &&
+            intent.getIntExtra(EXTRA_SHIFT_START_SECOND, -1) == shiftStart.toSecondOfDay() &&
+            intent.getIntExtra(EXTRA_SNOOZE_COUNT, -1) == snoozeCount
+        if (matches) {
+            finish(snooze = intent.action == ACTION_SNOOZE)
+        } else if (!ringing) {
+            stopSelf() // a stale action reached an idle service
+        }
+    }
+
     private fun begin(intent: Intent?) {
         // A new alarm while one is ringing replaces it.
+        generation++
         ringJob?.cancel()
         releaseSound()
         shiftDate = LocalDate.ofEpochDay(intent?.getLongExtra(EXTRA_SHIFT_DATE, 0) ?: 0)
@@ -86,6 +116,7 @@ class RingService : Service() {
         snoozeCount = intent?.getIntExtra(EXTRA_SNOOZE_COUNT, 0) ?: 0
         val cachedLabel = intent?.getStringExtra(EXTRA_LABEL)
         config = RingConfig.fallback(cachedLabel)
+        ringing = true
 
         publish()
         ServiceCompat.startForeground(
@@ -93,6 +124,8 @@ class RingService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0,
         )
         acquireWakeLock()
+        val startedAt = SystemClock.elapsedRealtime()
+        val gen = generation
 
         ringJob = scope.launch {
             // The database is unreadable before first unlock; do not let that delay the alarm.
@@ -101,80 +134,113 @@ class RingService : Service() {
             } ?: RingConfig.fallback(cachedLabel)
             publish()
             notificationManager().notify(NOTIFICATION_ID, notification())
-            startSound()
             if (config.vibrate) startVibration()
-            delay(AUTO_STOP_MS)
+            launch { ring(gen) }
+            // Auto-stop is timed from the start of the ring, not from when the config was read.
+            delay(AUTO_STOP_MS - (SystemClock.elapsedRealtime() - startedAt))
             Log.i(TAG, "Auto-stop after 10 minutes; counting as a snooze")
-            snoozeNow()
+            finish(snooze = true)
         }
     }
 
-    private suspend fun snoozeNow() {
-        if (!controller.snooze(config, snoozeCount, shiftDate, shiftStart, config.label)) controller.dismiss()
-        finishRinging()
-    }
-
-    private suspend fun dismissNow() {
-        controller.dismiss()
-        finishRinging()
-    }
-
-    private fun finishRinging() {
+    /** Ends the current ring: snoozes (or dismisses when the limit is reached / [snooze] is false). */
+    private fun finish(snooze: Boolean) {
+        if (!ringing) return
+        ringing = false // a second tap or a late action now finds nothing ringing
+        val gen = generation
+        val date = shiftDate
+        val start = shiftStart
+        val cfg = config
+        val count = snoozeCount
         ringJob?.cancel()
         releaseSound()
         ui.value = null
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        scope.launch {
+            if (!snooze || !controller.snooze(cfg, count, date, start)) controller.dismiss(date, start)
+            // Only stop if no newer alarm took over the service meanwhile.
+            if (gen == generation && !ringing) {
+                ServiceCompat.stopForeground(this@RingService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
     }
 
     private fun publish() {
-        ui.value = RingUi(config.label, shiftStart, snoozeCount < config.maxSnoozes, config.snoozeMinutes)
+        ui.value = RingUi(
+            config.label, shiftDate, shiftStart, snoozeCount,
+            snoozeCount < config.maxSnoozes, config.snoozeMinutes,
+        )
     }
 
-    private suspend fun startSound() {
-        val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-            .build()
-        val candidates = listOfNotNull(
-            config.ringtoneUri?.let { Uri.parse(it) },
-            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
-            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+    private sealed interface Candidate {
+        data class Sound(val uri: Uri) : Candidate
+        data object Bundled : Candidate
+    }
+
+    /** Plays the first candidate that works and ramps the volume; an error moves on to the next candidate. */
+    private suspend fun ring(gen: Int) {
+        candidates = listOfNotNull(
+            config.ringtoneUri?.let { Candidate.Sound(Uri.parse(it)) },
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)?.let { Candidate.Sound(it) },
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)?.let { Candidate.Sound(it) },
+            Candidate.Bundled,
         )
-        for (uri in candidates) {
-            val mp = MediaPlayer()
-            try {
-                withContext(Dispatchers.IO) {
-                    mp.setAudioAttributes(attrs)
-                    mp.setDataSource(this@RingService, uri)
-                    mp.isLooping = true
-                    mp.setVolume(START_VOLUME, START_VOLUME)
-                    mp.prepare()
-                }
-                mp.start()
-                player = mp
-                break
-            } catch (e: CancellationException) {
-                mp.release()
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not play $uri; trying next sound", e)
-                mp.release()
-            }
-        }
-        val mp = player ?: return
-        // Ramp 20% to 100% over 30 s.
+        candidateIndex = -1
+        volume = START_VOLUME
+        if (!playNext(gen)) return
+        // Ramp 20% to 100% over 30 s; touches whichever player is current.
         var elapsed = 0L
         while (elapsed < RAMP_MS) {
             delay(RAMP_STEP_MS)
             elapsed += RAMP_STEP_MS
-            val v = START_VOLUME + (1f - START_VOLUME) * (elapsed.toFloat() / RAMP_MS).coerceAtMost(1f)
+            volume = START_VOLUME + (1f - START_VOLUME) * (elapsed.toFloat() / RAMP_MS).coerceAtMost(1f)
             try {
-                mp.setVolume(v, v)
+                player?.setVolume(volume, volume)
             } catch (_: IllegalStateException) {
-                return
             }
         }
+    }
+
+    private suspend fun playNext(gen: Int): Boolean {
+        while (++candidateIndex < candidates.size) {
+            val mp = MediaPlayer()
+            try {
+                withContext(Dispatchers.IO) {
+                    mp.setAudioAttributes(ALARM_ATTRS)
+                    when (val c = candidates[candidateIndex]) {
+                        is Candidate.Sound -> mp.setDataSource(this@RingService, c.uri)
+                        Candidate.Bundled -> resources.openRawResourceFd(R.raw.shiftwake_alarm).use {
+                            mp.setDataSource(it.fileDescriptor, it.startOffset, it.length)
+                        }
+                    }
+                    mp.isLooping = true
+                    mp.prepare()
+                }
+                if (gen != generation || !ringing) {
+                    mp.release()
+                    return false
+                }
+                mp.setVolume(volume, volume)
+                mp.setOnErrorListener { failed, what, extra ->
+                    Log.w(TAG, "Player error $what/$extra; trying next sound")
+                    if (player === failed) player = null
+                    failed.release()
+                    scope.launch { if (gen == generation && ringing) playNext(gen) }
+                    true
+                }
+                mp.start()
+                player = mp
+                return true
+            } catch (e: CancellationException) {
+                mp.release()
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not play ${candidates[candidateIndex]}; trying next sound", e)
+                mp.release()
+            }
+        }
+        Log.e(TAG, "No alarm sound could be played")
+        return false
     }
 
     @Suppress("DEPRECATION")
@@ -184,8 +250,7 @@ class RingService : Service() {
         } else {
             getSystemService(Vibrator::class.java)
         }
-        val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
-        vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 800, 800), 0), attrs)
+        vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 800, 800), 0), ALARM_ATTRS)
     }
 
     private fun releaseSound() {
@@ -206,7 +271,7 @@ class RingService : Service() {
     }
 
     private fun acquireWakeLock() {
-        if (wakeLock?.isHeld == true) return
+        wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "shiftwake:ring")
             .also { it.acquire(AUTO_STOP_MS + 60_000L) }
@@ -241,8 +306,11 @@ class RingService : Service() {
         return builder.build()
     }
 
-    private fun actionIntent(action: String, code: Int, flags: Int) =
-        PendingIntent.getService(this, code, Intent(this, RingService::class.java).setAction(action), flags)
+    private fun actionIntent(action: String, code: Int, flags: Int) = PendingIntent.getService(
+        this, code,
+        actionIntent(this, action, shiftDate.toEpochDay(), shiftStart.toSecondOfDay(), snoozeCount),
+        flags,
+    )
 
     override fun onDestroy() {
         ringJob?.cancel()
@@ -268,6 +336,10 @@ class RingService : Service() {
         private const val AUTO_STOP_MS = 10 * 60_000L
         private const val CONFIG_TIMEOUT_MS = 3_000L
         private const val TAG = "RingService"
+        private val ALARM_ATTRS: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
 
         private val ui = MutableStateFlow<RingUi?>(null)
 
@@ -281,7 +353,10 @@ class RingService : Service() {
                 .putExtra(EXTRA_SNOOZE_COUNT, snoozeCount)
                 .putExtra(EXTRA_LABEL, label)
 
-        fun actionIntent(context: Context, action: String) =
+        fun actionIntent(context: Context, action: String, shiftDateEpochDay: Long, shiftStartSecond: Int, snoozeCount: Int) =
             Intent(context, RingService::class.java).setAction(action)
+                .putExtra(EXTRA_SHIFT_DATE, shiftDateEpochDay)
+                .putExtra(EXTRA_SHIFT_START_SECOND, shiftStartSecond)
+                .putExtra(EXTRA_SNOOZE_COUNT, snoozeCount)
     }
 }

@@ -139,7 +139,7 @@ class AlarmScheduler(
     }
 
     private fun cancel() {
-        alarmManager.cancel(fireIntent(LocalDate.EPOCH, LocalTime.MIDNIGHT, 0))
+        alarmManager.cancel(fireIntent(LocalDate.ofEpochDay(0), LocalTime.MIDNIGHT, 0))
         Log.i(TAG, "No upcoming alarm; cancelled")
     }
 

@@ -16,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -74,14 +75,22 @@ class RingControllerTest {
     @Test
     fun dismissClearsSnoozeAndReschedules() = runBlocking {
         snoozes.set(now.plusSeconds(60), date, start, 1)
-        controller.dismiss()
+        controller.dismiss(date, start)
         assertNull(snoozes.get())
         assertEquals(1, reschedules)
     }
 
     @Test
+    fun dismissKeepsSnoozeOfAnotherShift() = runBlocking {
+        snoozes.set(now.plusSeconds(60), date, start, 1)
+        controller.dismiss(date, LocalTime.of(5, 0))
+        assertNotNull(snoozes.get())
+        assertEquals(1, reschedules)
+    }
+
+    @Test
     fun snoozeSetsStoreAtNowPlusMinutes() = runBlocking {
-        assertTrue(controller.snooze(config, 1, date, start, "Late"))
+        assertTrue(controller.snooze(config, 1, date, start))
         val s = snoozes.get()!!
         assertEquals(now.plusSeconds(9 * 60), s.at)
         assertEquals(2, s.snoozeCount)
@@ -93,7 +102,7 @@ class RingControllerTest {
 
     @Test
     fun snoozeRefusedAtMax() = runBlocking {
-        assertFalse(controller.snooze(config, 3, date, start, "Late"))
+        assertFalse(controller.snooze(config, 3, date, start))
         assertNull(snoozes.get())
         assertTrue(registered.isEmpty())
         assertEquals(0, reschedules)
@@ -113,6 +122,35 @@ class RingControllerTest {
         val started = shadowOf(context).nextStartedService
         assertNotNull(started)
         assertEquals(ComponentName(context, RingService::class.java), started.component)
+    }
+
+    private fun action(name: String, count: Int = 0, d: LocalDate = date) =
+        RingService.actionIntent(context, name, d.toEpochDay(), start.toSecondOfDay(), count)
+
+    private fun service(): RingService = Robolectric.buildService(RingService::class.java).create().get()
+
+    private fun alarmTimes() = shadowOf(alarmManager).scheduledAlarms.map { it.triggerAtMs }
+
+    @Test
+    fun staleSnoozeActionIgnored() {
+        val service = service() // fresh instance: nothing is ringing
+        service.onStartCommand(action(RingService.ACTION_SNOOZE), 0, 1)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertNull(snoozes.get())
+        assertTrue(alarmTimes().isEmpty())
+    }
+
+    @Test
+    fun doubleSnoozeRegistersOnce() {
+        val service = service()
+        service.onStartCommand(RingService.startIntent(context, date.toEpochDay(), start.toSecondOfDay(), 0, "Late"), 0, 1)
+        service.onStartCommand(action(RingService.ACTION_SNOOZE), 0, 2)
+        service.onStartCommand(action(RingService.ACTION_SNOOZE), 0, 3)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val s = snoozes.get()!!
+        assertEquals(1, s.snoozeCount)
+        assertEquals(date, s.shiftDate)
+        assertEquals(listOf(s.at.toEpochMilli()), alarmTimes())
     }
 
     @Test

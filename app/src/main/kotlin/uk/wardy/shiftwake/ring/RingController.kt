@@ -51,8 +51,9 @@ class RingController(
     private val reschedule: () -> Unit,
     private val clock: Clock,
 ) {
-    suspend fun dismiss() {
-        snoozes.clear()
+    /** Clears the pending snooze only if it belongs to the ringing shift, then re-plans. */
+    suspend fun dismiss(shiftDate: LocalDate, shiftStart: LocalTime) {
+        snoozes.get()?.let { if (it.shiftDate == shiftDate && it.shiftStart == shiftStart) snoozes.clear() }
         reschedule()
     }
 
@@ -62,7 +63,6 @@ class RingController(
         currentCount: Int,
         shiftDate: LocalDate,
         shiftStart: LocalTime,
-        label: String,
     ): Boolean {
         if (currentCount >= config.maxSnoozes) return false
         val snooze = Snooze(
@@ -70,7 +70,7 @@ class RingController(
             shiftDate, shiftStart, currentCount + 1,
         )
         snoozes.set(snooze.at, snooze.shiftDate, snooze.shiftStart, snooze.snoozeCount)
-        registerSnooze(snooze, label)
+        registerSnooze(snooze, config.label)
         reschedule()
         return true
     }

@@ -34,6 +34,7 @@
             android:directBootAware="true"
             android:exported="false"
             android:excludeFromRecents="true"
+            android:taskAffinity=""
             android:launchMode="singleTop"
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
