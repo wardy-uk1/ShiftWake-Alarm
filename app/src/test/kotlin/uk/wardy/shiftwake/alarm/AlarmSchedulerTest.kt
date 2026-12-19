@@ -18,6 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import uk.wardy.shiftwake.ShiftWakeApp
+import uk.wardy.shiftwake.TestShiftWakeApp
 import uk.wardy.shiftwake.core.model.Cycle
 import uk.wardy.shiftwake.data.RotaRepository
 import uk.wardy.shiftwake.data.ShiftWakeDb
@@ -29,10 +30,10 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = TestShiftWakeApp::class)
 class AlarmSchedulerTest {
     private val zone = ZoneId.of("Europe/London")
-    private val now = Instant.parse("2026-12-18T22:00:00Z")
+    private val now = TestShiftWakeApp.TEST_NOW
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
 
     private lateinit var context: Application
@@ -55,8 +56,9 @@ class AlarmSchedulerTest {
         snoozes.clear()
         cache = PlannedCache(context)
         cache.save(null)
-        scheduler = AlarmScheduler(context, repo, snoozes, clock, zone)
+        scheduler = AlarmScheduler(context, repo, snoozes, clock, zone, NextAlarmNotifier(context, zone))
         alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        org.robolectric.shadows.ShadowAlarmManager.setCanScheduleExactAlarms(true)
     }
 
     @After
@@ -97,10 +99,10 @@ class AlarmSchedulerTest {
 
     @Test
     fun bootReceiverReschedules() {
-        // The app graph uses the real clock; a snooze an hour away must be scheduled after BOOT_COMPLETED.
+        // The test graph uses the fixed clock; a snooze an hour away must be scheduled after BOOT_COMPLETED.
         val graph = (context as ShiftWakeApp).graph
-        val snoozeAt = Instant.now().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.MILLIS)
-        graph.snoozes.set(snoozeAt, LocalDate.now(), LocalTime.of(5, 0), 1)
+        val snoozeAt = now.plusSeconds(3600)
+        graph.snoozes.set(snoozeAt, LocalDate.of(2026, 12, 18), LocalTime.of(5, 0), 1)
         try {
             val job = SystemEventsReceiver().handle(context, Intent(Intent.ACTION_BOOT_COMPLETED), null)
             runBlocking { job.join() }
@@ -233,5 +235,64 @@ class AlarmSchedulerTest {
         val n = NextAlarmNotifier(context)
         assertEquals("Next: Early Sat 04:00", n.text(cached(earlyAlarm)))
         assertEquals("Snoozed: Early 04:24", n.text(cached(Instant.parse("2026-12-19T04:24:00Z"), 1)))
+    }
+
+    @Test
+    fun receiversAreDirectBootAware() {
+        val pm = context.packageManager
+        listOf(AlarmReceiver::class.java, SystemEventsReceiver::class.java).forEach {
+            assertTrue(it.simpleName, pm.getReceiverInfo(android.content.ComponentName(context, it), 0).directBootAware)
+        }
+    }
+
+    @Test
+    fun lockedBootThenBootKeepsCatchUp() {
+        val graph = (context as ShiftWakeApp).graph
+        cache.save(cached(now.minusSeconds(3600)))
+        val soon = listOf(now.plusSeconds(5).toEpochMilli())
+        runBlocking { SystemEventsReceiver().handle(context, Intent(Intent.ACTION_LOCKED_BOOT_COMPLETED), null).join() }
+        assertEquals(soon, scheduledMillis())
+        runBlocking { SystemEventsReceiver().handle(context, Intent(Intent.ACTION_BOOT_COMPLETED), null).join() }
+        assertEquals(soon, scheduledMillis())
+        assertNotNull(graph)
+    }
+
+    @Test
+    fun firedAlarmIsNotRungAgainAsMissed() = runBlocking {
+        cache.save(cached(now.minusSeconds(60)))
+        scheduler.markFired()
+        assertNull(scheduler.reschedule())
+        assertTrue(scheduledMillis().isEmpty())
+    }
+
+    @Test
+    fun missedUnfiredAlarmRingsOnReschedule() = runBlocking {
+        everyDayEarly()
+        cache.save(cached(now.minusSeconds(60)))
+        val registered = scheduler.reschedule()
+        assertEquals(listOf(now.plusSeconds(5).toEpochMilli()), scheduledMillis())
+        assertEquals(false, registered!!.fired)
+    }
+
+    @Test
+    fun revokedExactAlarmPermissionClearsCacheAndWarns() = runBlocking {
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        everyDayEarly()
+        scheduler.reschedule()
+        assertNotNull(cache.load())
+        org.robolectric.shadows.ShadowAlarmManager.setCanScheduleExactAlarms(false)
+
+        assertNull(scheduler.reschedule())
+        assertTrue(scheduledMillis().isEmpty())
+        assertNull(cache.load())
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val channels = shadowOf(nm).allNotifications.map { it.channelId }
+        assertTrue(channels.toString(), "alarm_problem" in channels)
+        assertTrue("next_alarm" !in channels)
+
+        org.robolectric.shadows.ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        assertNotNull(scheduler.reschedule())
+        assertEquals(1, scheduledMillis().size)
+        assertTrue("alarm_problem" !in shadowOf(nm).allNotifications.map { it.channelId })
     }
 }

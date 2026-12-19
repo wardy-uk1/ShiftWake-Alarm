@@ -2,11 +2,15 @@ package uk.wardy.shiftwake
 
 import android.app.Application
 
-class ShiftWakeApp : Application() {
-    val graph: AppGraph by lazy { AppGraph(this) }
+open class ShiftWakeApp : Application() {
+    val graph: AppGraph by lazy { createGraph() }
 
     override fun onCreate() {
         super.onCreate()
-        graph.start()
+        startGraph()
     }
+
+    protected open fun createGraph(): AppGraph = AppGraph(this)
+
+    protected open fun startGraph() = graph.start()
 }

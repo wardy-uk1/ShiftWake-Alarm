@@ -7,7 +7,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -57,6 +59,38 @@ class NextAlarmNotifier(
         }
     }
 
+    /** A loud notification: no alarm can be registered until exact alarms are allowed again. */
+    fun showAlarmProblem() {
+        if (!canPostNotifications()) return
+        val channel = NotificationChannel(PROBLEM_CHANNEL_ID, "Alarm problems", NotificationManager.IMPORTANCE_HIGH)
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        val target = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
+        } else {
+            Intent(context, MainActivity::class.java)
+        }
+        val open = PendingIntent.getActivity(
+            context, 1, target, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, PROBLEM_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("Alarms are OFF")
+            .setContentText("Allow Alarms & reminders for ShiftWake")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(PROBLEM_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    fun clearAlarmProblem() {
+        NotificationManagerCompat.from(context).cancel(PROBLEM_NOTIFICATION_ID)
+    }
+
     private fun canPostNotifications() =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
@@ -69,6 +103,8 @@ class NextAlarmNotifier(
 
     companion object {
         const val CHANNEL_ID = "next_alarm"
+        const val PROBLEM_CHANNEL_ID = "alarm_problem"
+        private const val PROBLEM_NOTIFICATION_ID = 1002
         private const val NOTIFICATION_ID = 1001
     }
 }

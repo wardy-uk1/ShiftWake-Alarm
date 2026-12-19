@@ -12,6 +12,8 @@ data class CachedAlarm(
     val shiftStart: LocalTime,
     val snoozeCount: Int,
     val label: String,
+    /** Set by AlarmReceiver once this alarm has fired, so a later reschedule never re-rings it. */
+    val fired: Boolean = false,
 )
 
 /**
@@ -30,6 +32,7 @@ class PlannedCache(context: Context) {
                 .putInt(KEY_START, p.shiftStart.toSecondOfDay())
                 .putInt(KEY_COUNT, p.snoozeCount)
                 .putString(KEY_LABEL, p.label)
+                .putBoolean(KEY_FIRED, p.fired)
         }
         edit.commit()
     }
@@ -42,6 +45,7 @@ class PlannedCache(context: Context) {
             shiftStart = LocalTime.ofSecondOfDay(prefs.getInt(KEY_START, 0).toLong()),
             snoozeCount = prefs.getInt(KEY_COUNT, 0),
             label = prefs.getString(KEY_LABEL, "") ?: "",
+            fired = prefs.getBoolean(KEY_FIRED, false),
         )
     }
 
@@ -52,5 +56,6 @@ class PlannedCache(context: Context) {
         const val KEY_START = "shiftStartSecond"
         const val KEY_COUNT = "snoozeCount"
         const val KEY_LABEL = "label"
+        const val KEY_FIRED = "fired"
     }
 }

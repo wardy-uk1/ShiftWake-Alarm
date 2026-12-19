@@ -23,7 +23,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = uk.wardy.shiftwake.TestShiftWakeApp::class)
 @OptIn(DelicateCoroutinesApi::class)
 class RotaRepositoryTest {
     private lateinit var db: ShiftWakeDb

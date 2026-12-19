@@ -2,8 +2,10 @@ package uk.wardy.shiftwake
 
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import uk.wardy.shiftwake.alarm.AlarmScheduler
@@ -15,30 +17,57 @@ import java.time.Clock
 import java.time.ZoneId
 
 /** Manual dependency graph; one instance is held by [ShiftWakeApp]. */
-class AppGraph(private val context: Context) {
-    val clock: Clock = Clock.systemUTC()
-    val zone: ZoneId = ZoneId.of("Europe/London")
-
+class AppGraph(
+    private val context: Context,
+    val clock: Clock = Clock.systemUTC(),
+    val zone: ZoneId = ZoneId.of("Europe/London"),
+) {
     val db: ShiftWakeDb by lazy { ShiftWakeDb.create(context) }
     val repository: RotaRepository by lazy { RotaRepository(db) }
     val snoozes: SnoozeStore by lazy { SnoozeStore(context) }
     val scheduler: AlarmScheduler by lazy {
-        AlarmScheduler(context, repository, snoozes, clock, zone, NextAlarmNotifier(context))
+        AlarmScheduler(context, repository, snoozes, clock, zone, NextAlarmNotifier(context, zone))
     }
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** Reschedules once now and again after every rota change. Call once from Application.onCreate. */
     fun start() {
-        appScope.launch { safeReschedule() }
-        appScope.launch { repository.changes.collect { safeReschedule() } }
+        requestReschedule()
+        appScope.launch { repository.changes.collect { requestReschedule() } }
     }
 
-    private suspend fun safeReschedule() {
+    /**
+     * The single entry point for re-planning the alarm (the scheduler serialises concurrent calls).
+     * If the database is unreadable (before first unlock) it falls back to the cached alarm.
+     * [afterFire] first marks the alarm that just fired so it is not treated as missed.
+     */
+    fun requestReschedule(afterFire: Boolean = false): Job = guarded {
+        if (afterFire) scheduler.markFired()
         try {
             scheduler.reschedule()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e("AppGraph", "Reschedule failed", e)
+            Log.e(TAG, "Reschedule failed; falling back to cache", e)
+            scheduler.scheduleFromCache()
         }
+    }
+
+    /** Locked boot: no database access, only the device-protected cache. */
+    fun requestRestoreFromCache(): Job = guarded { scheduler.scheduleFromCache() }
+
+    private fun guarded(block: suspend () -> Unit): Job = appScope.launch {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Alarm request failed", e)
+        }
+    }
+
+    private companion object {
+        const val TAG = "AppGraph"
     }
 }

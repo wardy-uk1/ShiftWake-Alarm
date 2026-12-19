@@ -10,6 +10,8 @@ import android.util.Log
 import uk.wardy.shiftwake.MainActivity
 import uk.wardy.shiftwake.core.alarm.nextAlarm
 import uk.wardy.shiftwake.data.RotaRepository
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Clock
 import java.time.Duration
 import java.time.LocalDate
@@ -29,56 +31,83 @@ class AlarmScheduler(
     private val notifier: NextAlarmNotifier? = null,
     private val cache: PlannedCache = PlannedCache(context),
 ) {
+    private val mutex = Mutex()
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
     fun canScheduleExact(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
 
     /**
-     * Registers the earlier of the pending snooze and the next shift alarm (cancelling if there is none),
-     * caches exactly what was registered, and returns it.
+     * Registers the earliest of the pending snooze, an unfired alarm missed within the last two hours,
+     * and the next shift alarm (cancelling if there is none), caches exactly what was registered and
+     * returns it. If exact alarms are not permitted nothing is registered, the cache is cleared and a
+     * prominent "Alarms are OFF" notification is shown. Calls are serialised.
      */
-    suspend fun reschedule(): CachedAlarm? {
+    suspend fun reschedule(): CachedAlarm? = mutex.withLock {
         val now = clock.instant()
         val resolver = repo.currentResolver()
         val planned = nextAlarm(resolver, now.atZone(zone), zone)
-        val snooze = snoozes.get()
-        // A snooze already in the past (phone was off) still rings, almost immediately.
-        val snoozeAt = snooze?.let { maxOf(it.at, now.plusSeconds(MISSED_SNOOZE_DELAY_SECONDS)) }
-        val plannedAt = planned?.triggerAt?.toInstant()
+        val soon = now.plusSeconds(MISSED_SNOOZE_DELAY_SECONDS)
 
-        val chosen = when {
-            snooze != null && snoozeAt != null && (plannedAt == null || snoozeAt <= plannedAt) -> {
-                val name = resolver.resolveDay(snooze.shiftDate).shifts
-                    .firstOrNull { it.start == snooze.shiftStart }?.type?.name ?: "Shift"
-                CachedAlarm(snoozeAt, snooze.shiftDate, snooze.shiftStart, snooze.snoozeCount, name)
+        val candidates = buildList {
+            // A snooze already in the past (phone was off) still rings, almost immediately.
+            snoozes.get()?.let { s ->
+                val name = resolver.resolveDay(s.shiftDate).shifts
+                    .firstOrNull { it.start == s.shiftStart }?.type?.name ?: "Shift"
+                add(CachedAlarm(maxOf(s.at, soon), s.shiftDate, s.shiftStart, s.snoozeCount, name))
             }
-            planned != null ->
-                CachedAlarm(plannedAt!!, planned.shift.date, planned.shift.start, 0, planned.shift.type.name)
-            else -> null
+            // An alarm that was registered but never fired (phone off) and passed recently still rings.
+            cache.load()?.let { c ->
+                if (!c.fired && !c.triggerAt.isAfter(now) && c.triggerAt.isAfter(now.minus(MISSED_WINDOW))) {
+                    add(c.copy(triggerAt = soon))
+                }
+            }
+            planned?.let {
+                add(CachedAlarm(it.triggerAt.toInstant(), it.shift.date, it.shift.start, 0, it.shift.type.name))
+            }
         }
-        if (chosen != null) register(chosen) else cancel()
-        cache.save(chosen)
-        notifier?.show(chosen)
-        return chosen
+        val chosen = candidates.minByOrNull { it.triggerAt }
+
+        var registered: CachedAlarm? = null
+        if (chosen == null) {
+            cancel()
+            notifier?.clearAlarmProblem()
+        } else if (canScheduleExact() && register(chosen)) {
+            registered = chosen
+            notifier?.clearAlarmProblem()
+        } else {
+            Log.e(TAG, "Exact alarms not permitted; alarm NOT scheduled")
+            cancel()
+            notifier?.showAlarmProblem()
+        }
+        cache.save(registered)
+        notifier?.show(registered)
+        registered
+    }
+
+    /** Marks the cached alarm as fired so no later reschedule treats it as missed. */
+    suspend fun markFired() = mutex.withLock {
+        cache.load()?.let { cache.save(it.copy(fired = true)) }
     }
 
     /**
      * Restores the cached alarm without touching the database (used before first unlock after boot).
-     * A cached alarm that passed within the last two hours rings in 5 seconds; older ones are ignored.
+     * A cached alarm that passed within the last two hours rings in 5 seconds unless it already fired;
+     * older ones are ignored.
      */
     fun scheduleFromCache() {
         val cached = cache.load() ?: return
         val now = clock.instant()
         val at = when {
             cached.triggerAt.isAfter(now) -> cached.triggerAt
-            cached.triggerAt.isAfter(now.minus(MISSED_WINDOW)) -> now.plusSeconds(MISSED_SNOOZE_DELAY_SECONDS)
+            !cached.fired && cached.triggerAt.isAfter(now.minus(MISSED_WINDOW)) ->
+                now.plusSeconds(MISSED_SNOOZE_DELAY_SECONDS)
             else -> return
         }
         register(cached.copy(triggerAt = at))
     }
 
-    private fun register(alarm: CachedAlarm) {
+    private fun register(alarm: CachedAlarm): Boolean {
         val fire = fireIntent(alarm.shiftDate, alarm.shiftStart, alarm.snoozeCount)
         val show = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java),
@@ -87,8 +116,10 @@ class AlarmScheduler(
         try {
             alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(alarm.triggerAt.toEpochMilli(), show), fire)
             Log.i(TAG, "Alarm set for ${alarm.triggerAt} (shift ${alarm.shiftDate} ${alarm.shiftStart}, snooze ${alarm.snoozeCount})")
+            return true
         } catch (e: SecurityException) {
-            Log.e(TAG, "Exact alarms not permitted; alarm NOT scheduled", e)
+            Log.e(TAG, "setAlarmClock refused", e)
+            return false
         }
     }
 
