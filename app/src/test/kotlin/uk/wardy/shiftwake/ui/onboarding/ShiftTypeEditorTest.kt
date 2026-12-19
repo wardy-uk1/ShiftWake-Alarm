@@ -12,14 +12,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -27,6 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import uk.wardy.shiftwake.MainDispatcherRule
 import uk.wardy.shiftwake.TestShiftWakeApp
 import uk.wardy.shiftwake.data.RotaRepository
 import uk.wardy.shiftwake.data.ShiftWakeDb
@@ -39,7 +35,10 @@ import java.time.ZoneOffset
 @Config(sdk = [35], application = TestShiftWakeApp::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class ShiftTypeEditorTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val main = MainDispatcherRule()
+
+    @get:Rule(order = 1)
     val rule = createComposeRule()
 
     private lateinit var db: ShiftWakeDb
@@ -47,24 +46,18 @@ class ShiftTypeEditorTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
         db = ShiftWakeDb.createInMemory(ApplicationProvider.getApplicationContext<Application>())
+        main.onFinished { db.close() }
         repo = RotaRepository(db)
-    }
-
-    @After
-    fun tearDown() {
-        db.close()
-        Dispatchers.resetMain()
     }
 
     @Test
     fun shiftTypeEditorHasUnpaidBreak() {
         val context = ApplicationProvider.getApplicationContext<Application>()
-        val vm = OnboardingViewModel(
+        val vm = main.track(OnboardingViewModel(
             repo, context.getSharedPreferences("editor-test", 0), Clock.fixed(TestShiftWakeApp.TEST_NOW, ZoneOffset.UTC),
             ZoneId.of("Europe/London"), SoundStore(context),
-        )
+        ))
         val early = runBlocking { repo.observeShiftTypes().first().first { it.name == "Early" } }
         assertEquals(30, early.unpaidBreakMinutes)
         rule.setContent {
@@ -83,10 +76,10 @@ class ShiftTypeEditorTest {
     @Test
     fun unpaidBreakHiddenForNonWorkingTypes() {
         val context = ApplicationProvider.getApplicationContext<Application>()
-        val vm = OnboardingViewModel(
+        val vm = main.track(OnboardingViewModel(
             repo, context.getSharedPreferences("editor-test", 0), Clock.fixed(TestShiftWakeApp.TEST_NOW, ZoneOffset.UTC),
             ZoneId.of("Europe/London"), SoundStore(context),
-        )
+        ))
         val off = runBlocking { repo.observeShiftTypes().first().first { it.name == "Off" } }
         rule.setContent {
             ShiftWakeTheme {

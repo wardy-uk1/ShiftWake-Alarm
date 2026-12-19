@@ -7,14 +7,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -23,6 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import uk.wardy.shiftwake.MainDispatcherRule
 import uk.wardy.shiftwake.TestShiftWakeApp
 import uk.wardy.shiftwake.core.model.Holiday
 import uk.wardy.shiftwake.data.RotaRepository
@@ -37,7 +33,10 @@ import java.time.ZoneOffset
 @Config(sdk = [35], application = TestShiftWakeApp::class, qualifiers = "w400dp-h800dp")
 @OptIn(ExperimentalCoroutinesApi::class)
 class HolidaysScreenTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val main = MainDispatcherRule()
+
+    @get:Rule(order = 1)
     val rule = createComposeRule()
 
     private lateinit var db: ShiftWakeDb
@@ -47,15 +46,9 @@ class HolidaysScreenTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
         db = ShiftWakeDb.createInMemory(ApplicationProvider.getApplicationContext<Application>())
+        main.onFinished { db.close() }
         repo = RotaRepository(db)
-    }
-
-    @After
-    fun tearDown() {
-        db.close()
-        Dispatchers.resetMain()
     }
 
     private fun h(id: Long, start: LocalDate, end: LocalDate, name: String?) = Holiday(id, start, end, name)
@@ -73,7 +66,7 @@ class HolidaysScreenTest {
 
         // On screen: upcoming rows show; past ones are collapsed until "Past" is opened.
         runBlocking { listOf(past, current, later).forEach { repo.upsertHoliday(it.copy(id = 0)) } }
-        val vm = HolidaysViewModel(repo, Clock.fixed(TestShiftWakeApp.TEST_NOW, ZoneOffset.UTC), ZoneId.of("Europe/London"))
+        val vm = main.track(HolidaysViewModel(repo, Clock.fixed(TestShiftWakeApp.TEST_NOW, ZoneOffset.UTC), ZoneId.of("Europe/London")))
         rule.setContent { ShiftWakeTheme { HolidaysScreen(vm, onBack = {}) } }
         rule.waitUntil(5_000) { rule.onAllNodesWithText("New Year").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("New Year").assertIsDisplayed()
@@ -87,7 +80,7 @@ class HolidaysScreenTest {
     @Test
     fun deleteOffersUndoThatRestoresTheHoliday() {
         runBlocking { repo.upsertHoliday(h(0, d(12, 27), d(12, 31), "New Year")) }
-        val vm = HolidaysViewModel(repo, Clock.fixed(TestShiftWakeApp.TEST_NOW, ZoneOffset.UTC), ZoneId.of("Europe/London"))
+        val vm = main.track(HolidaysViewModel(repo, Clock.fixed(TestShiftWakeApp.TEST_NOW, ZoneOffset.UTC), ZoneId.of("Europe/London")))
         rule.setContent { ShiftWakeTheme { HolidaysScreen(vm, onBack = {}) } }
         rule.waitUntil(5_000) { rule.onAllNodesWithText("New Year").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Delete").performClick()

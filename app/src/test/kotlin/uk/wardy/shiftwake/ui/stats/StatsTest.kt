@@ -15,13 +15,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -29,6 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import uk.wardy.shiftwake.MainDispatcherRule
 import uk.wardy.shiftwake.TestShiftWakeApp
 import uk.wardy.shiftwake.core.model.DayOverride
 import uk.wardy.shiftwake.core.model.OverrideKind
@@ -50,7 +48,10 @@ import java.time.ZoneOffset
 @Config(sdk = [35], application = TestShiftWakeApp::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class StatsTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val main = MainDispatcherRule()
+
+    @get:Rule(order = 1)
     val rule = createComposeRule()
 
     private val context: Application get() = ApplicationProvider.getApplicationContext()
@@ -60,22 +61,20 @@ class StatsTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
         prefs.edit().clear().commit()
         db = ShiftWakeDb.createInMemory(context)
+        main.onFinished { db.close() }
         repo = RotaRepository(db)
     }
 
     @After
     fun tearDown() {
-        db.close()
         prefs.edit().clear().commit()
-        Dispatchers.resetMain()
     }
 
-    private fun vm() = StatsViewModel(
+    private fun vm() = main.track(StatsViewModel(
         repo, PayPrefs(prefs), Clock.fixed(TestShiftWakeApp.TEST_NOW, ZoneOffset.UTC), ZoneId.of("Europe/London"), SavedStateHandle(), UnconfinedTestDispatcher(),
-    )
+    ))
 
     /** 13 Early shifts (1-13 Dec 2026), one overtime Late (14 Dec), 2 leave days, 1 sick day, and one Early in 2025. */
     private fun fixture() = runBlocking {

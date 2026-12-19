@@ -5,15 +5,11 @@ import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import androidx.compose.ui.graphics.luminance
 import org.junit.After
@@ -21,10 +17,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import uk.wardy.shiftwake.MainDispatcherRule
 import uk.wardy.shiftwake.TestShiftWakeApp
 import uk.wardy.shiftwake.alarm.CachedAlarm
 import uk.wardy.shiftwake.core.model.Cycle
@@ -44,6 +42,9 @@ import java.time.ZoneOffset
 @Config(sdk = [35], application = TestShiftWakeApp::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class CalendarViewModelTest {
+    @get:Rule(order = 0)
+    val main = MainDispatcherRule()
+
     private val zone = ZoneId.of("Europe/London")
     private val clock = Clock.fixed(TestShiftWakeApp.TEST_NOW, ZoneOffset.UTC)
     private val registered = MutableStateFlow<CachedAlarm?>(null)
@@ -58,7 +59,6 @@ class CalendarViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
         val context = ApplicationProvider.getApplicationContext<Application>()
         db = ShiftWakeDb.createInMemory(context)
         repo = RotaRepository(db)
@@ -77,7 +77,6 @@ class CalendarViewModelTest {
     fun tearDown() {
         vm.viewModelScope.cancel()
         db.close()
-        Dispatchers.resetMain()
     }
 
     private fun cell(date: LocalDate, until: (DayCell) -> Boolean = { true }): DayCell = runBlocking {

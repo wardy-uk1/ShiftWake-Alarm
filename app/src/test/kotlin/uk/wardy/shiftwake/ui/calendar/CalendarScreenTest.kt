@@ -14,15 +14,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -32,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import uk.wardy.shiftwake.MainDispatcherRule
 import uk.wardy.shiftwake.TestShiftWakeApp
 import uk.wardy.shiftwake.alarm.CachedAlarm
 import uk.wardy.shiftwake.core.model.Cycle
@@ -48,7 +44,10 @@ import java.time.ZoneOffset
 @Config(sdk = [35], application = TestShiftWakeApp::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class CalendarScreenTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val main = MainDispatcherRule()
+
+    @get:Rule(order = 1)
     val rule = createComposeRule()
 
     private lateinit var db: ShiftWakeDb
@@ -57,24 +56,18 @@ class CalendarScreenTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
         val context = ApplicationProvider.getApplicationContext<Application>()
         db = ShiftWakeDb.createInMemory(context)
+        main.onFinished { db.close() }
         repo = RotaRepository(db)
         runBlocking {
             val early = db.shiftTypes().getAll().first { it.name == "Early" }.id
             repo.setCycle(Cycle(LocalDate.of(2026, 12, 18), listOf(early)))
         }
-        vm = CalendarViewModel(
+        vm = main.track(CalendarViewModel(
             repo, MutableStateFlow<CachedAlarm?>(null),
             Clock.fixed(TestShiftWakeApp.TEST_NOW, ZoneOffset.UTC), ZoneId.of("Europe/London"), SavedStateHandle(),
-        )
-    }
-
-    @After
-    fun tearDown() {
-        db.close()
-        Dispatchers.resetMain()
+        ))
     }
 
     private fun show() = rule.setContent {

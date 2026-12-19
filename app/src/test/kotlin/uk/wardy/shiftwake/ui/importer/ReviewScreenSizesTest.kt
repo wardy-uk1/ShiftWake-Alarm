@@ -18,9 +18,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import androidx.lifecycle.viewModelScope
 import org.junit.After
@@ -32,6 +29,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import uk.wardy.shiftwake.MainDispatcherRule
 import uk.wardy.shiftwake.TestShiftWakeApp
 import uk.wardy.shiftwake.core.roster.TextLine
 import uk.wardy.shiftwake.data.RotaRepository
@@ -49,7 +47,8 @@ import java.time.ZoneOffset
 @Config(sdk = [35], application = TestShiftWakeApp::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReviewScreenSizesTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule(order = 0) val main = MainDispatcherRule()
+    @get:Rule(order = 1) val rule = createComposeRule()
     @get:Rule val tmp = TemporaryFolder()
 
     private lateinit var db: ShiftWakeDb
@@ -58,28 +57,25 @@ class ReviewScreenSizesTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
         val context = ApplicationProvider.getApplicationContext<Application>()
         db = ShiftWakeDb.createInMemory(context)
+        main.onFinished { db.close() }
         scope = CoroutineScope(Dispatchers.IO + Job())
         val store = PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "cols.preferences_pb") }
         val source = object : ImportSource {
             override suspend fun extract(uri: Uri) = Extracted.Lines((21..30).map { TextLine("$it/12 E") })
         }
-        vm = ImportViewModel(
+        vm = main.track(ImportViewModel(
             RotaRepository(db), { source }, DataStoreColumnMaps(store),
             Clock.fixed(TestShiftWakeApp.TEST_NOW, ZoneOffset.UTC), ZoneId.of("Europe/London"),
-        )
+        ))
         vm.load(Uri.parse("content://test/roster"))
         runBlocking { withTimeout(10_000) { vm.state.first { it is ImportUi.Review } } }
     }
 
     @After
     fun tearDown() {
-        vm.viewModelScope.cancel()
         scope.cancel()
-        db.close()
-        Dispatchers.resetMain()
     }
 
     private fun visibleRows(): Int {

@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -19,7 +21,31 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "1.0.0"
+    }
+
+    // Release signing comes from the environment (CI secrets). Without it the release APK is
+    // debug-signed so it still builds and installs, but it is not a proper release signature.
+    val signingKeystoreB64: String? = System.getenv("SIGNING_KEYSTORE_B64")?.takeIf { it.isNotBlank() }
+    val releaseSigning = signingKeystoreB64?.let { b64 ->
+        val keystore = layout.buildDirectory.file("signing/release.jks").get().asFile
+        keystore.parentFile.mkdirs()
+        keystore.writeBytes(Base64.getMimeDecoder().decode(b64))
+        signingConfigs.create("release") {
+            storeFile = keystore
+            storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+            keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+            keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = releaseSigning ?: signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {

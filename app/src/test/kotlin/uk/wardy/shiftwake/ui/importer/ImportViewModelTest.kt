@@ -11,9 +11,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import org.junit.After
@@ -28,6 +25,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import uk.wardy.shiftwake.MainDispatcherRule
 import uk.wardy.shiftwake.TestShiftWakeApp
 import uk.wardy.shiftwake.core.model.DayOverride
 import uk.wardy.shiftwake.core.model.OverrideKind
@@ -51,6 +49,9 @@ import java.time.ZoneOffset
 @Config(sdk = [35], application = TestShiftWakeApp::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class ImportViewModelTest {
+    @get:Rule(order = 0)
+    val main = MainDispatcherRule()
+
     @get:Rule val tmp = TemporaryFolder()
 
     private val zone = ZoneId.of("Europe/London")
@@ -75,7 +76,6 @@ class ImportViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
         val context = ApplicationProvider.getApplicationContext<Application>()
         db = ShiftWakeDb.createInMemory(context)
         repo = RotaRepository(db)
@@ -94,7 +94,6 @@ class ImportViewModelTest {
         vm.viewModelScope.cancel()
         storeScope.cancel()
         db.close()
-        Dispatchers.resetMain()
     }
 
     private fun load(e: Extracted, until: (ImportUi) -> Boolean = { it is ImportUi.Review }) {

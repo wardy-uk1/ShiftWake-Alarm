@@ -5,14 +5,10 @@ import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,11 +16,13 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import uk.wardy.shiftwake.MainDispatcherRule
 import uk.wardy.shiftwake.TestShiftWakeApp
 import uk.wardy.shiftwake.core.model.ShiftType
 import uk.wardy.shiftwake.data.RotaRepository
@@ -44,6 +42,9 @@ import java.time.ZoneId
 @Config(sdk = [35], application = TestShiftWakeApp::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class OnboardingViewModelTest {
+    @get:Rule(order = 0)
+    val main = MainDispatcherRule()
+
     private val context: Context = ApplicationProvider.getApplicationContext<Application>()
     private val zone = ZoneId.of("Europe/London")
     private lateinit var db: ShiftWakeDb
@@ -67,7 +68,6 @@ class OnboardingViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
         prefs.edit().clear().commit()
         db = ShiftWakeDb.createInMemory(context)
         repo = RotaRepository(db)
@@ -78,7 +78,6 @@ class OnboardingViewModelTest {
     fun tearDown() {
         vm.viewModelScope.cancel()
         db.close()
-        Dispatchers.resetMain()
     }
 
     private suspend fun id(name: String) = repo.observeShiftTypes().first().first { it.name == name }.id

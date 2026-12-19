@@ -9,13 +9,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import uk.wardy.shiftwake.MainDispatcherRule
 import uk.wardy.shiftwake.TestShiftWakeApp
 import uk.wardy.shiftwake.core.model.DayOverride
 import uk.wardy.shiftwake.core.model.OverrideKind
@@ -45,7 +42,10 @@ import java.time.ZoneOffset
 @Config(sdk = [35], application = TestShiftWakeApp::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class PayTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val main = MainDispatcherRule()
+
+    @get:Rule(order = 1)
     val rule = createComposeRule()
 
     private val context: Application get() = ApplicationProvider.getApplicationContext()
@@ -55,22 +55,20 @@ class PayTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
         prefs.edit().clear().commit()
         db = ShiftWakeDb.createInMemory(context)
+        main.onFinished { db.close() }
         repo = RotaRepository(db)
     }
 
     @After
     fun tearDown() {
-        db.close()
         prefs.edit().clear().commit()
-        Dispatchers.resetMain()
     }
 
-    private fun vm() = PayViewModel(
+    private fun vm() = main.track(PayViewModel(
         repo, PayPrefs(prefs), Clock.fixed(TestShiftWakeApp.TEST_NOW, ZoneOffset.UTC), ZoneId.of("Europe/London"), SavedStateHandle(),
-    )
+    ))
 
     /** 13 Early 06:00-14:15 shifts (1-13 Dec) and one overtime Late (14 Dec, 13:00-21:00). */
     private fun fakeRota() = runBlocking {
