@@ -170,7 +170,7 @@ class CalendarViewModel(
             alarm.snoozeCount > 0 -> "Snoozed: ${alarm.label} · alarm $time"
             // The alarm rings the day before the shift (e.g. a 00:30 Night): name both days.
             at.toLocalDate() != alarm.shiftDate ->
-                "Next: ${alarm.label} ${alarm.shiftDate.format(HEADER_DATE)} · alarm ${at.format(HEADER_DAY_TIME)}"
+                "Next: ${alarm.label} · ${alarm.shiftDate.format(HEADER_DATE)} · alarm ${at.format(HEADER_DAY_TIME)}"
             else -> "Next: ${alarm.label} · ${alarm.shiftDate.format(HEADER_DATE)} · alarm $time"
         }
     }

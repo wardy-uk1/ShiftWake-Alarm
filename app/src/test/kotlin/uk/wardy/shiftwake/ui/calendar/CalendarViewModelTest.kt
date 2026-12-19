@@ -187,7 +187,7 @@ class CalendarViewModelTest {
     @Test
     fun alarmOnPreviousDayShowsItsOwnDay() {
         registered.value = CachedAlarm(Instant.parse("2026-12-18T23:00:00Z"), LocalDate.of(2026, 12, 19), LocalTime.of(0, 30), 0, "Night")
-        assertEquals("Next: Night Sat 19 Dec · alarm Fri 23:00", runBlocking { vm.header.first { it.startsWith("Next") } })
+        assertEquals("Next: Night · Sat 19 Dec · alarm Fri 23:00", runBlocking { vm.header.first { it.startsWith("Next") } })
     }
 
     @Test
