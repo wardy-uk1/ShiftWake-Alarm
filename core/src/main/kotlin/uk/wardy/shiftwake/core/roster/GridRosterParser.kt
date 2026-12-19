@@ -31,7 +31,8 @@ class GridRosterParser(private val types: List<ShiftType>, private val today: Lo
 
     private class NameRow(val text: String, val cy: Float)
 
-    fun parse(words: List<OcrWord>, name: String): GridResult {
+    fun parse(rawWords: List<OcrWord>, name: String): GridResult {
+        val words = rawWords.flatMap { splitBox(it) }
         val header = findHeader(words) ?: return GridResult.NoGrid
         val lineH = header.map { it.bottom - it.top }.sorted().let { it[it.size / 2] }.coerceAtLeast(1f)
         val xs = header.map { it.cx }
@@ -55,6 +56,20 @@ class GridRosterParser(private val types: List<ShiftType>, private val today: Lo
             parseCell(header[i].date, cell)
         }
         return GridResult.Found(candidates)
+    }
+
+    /** An OCR box holding several words becomes one word each, with the box's width shared out by letters. */
+    private fun splitBox(w: OcrWord): List<OcrWord> {
+        val parts = w.text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (parts.size <= 1) return listOf(w)
+        val total = parts.sumOf { it.length } + parts.size - 1
+        val unit = (w.right - w.left) / total
+        var at = 0
+        return parts.map { p ->
+            val word = OcrWord(p, w.left + at * unit, w.top, w.left + (at + p.length) * unit, w.bottom)
+            at += p.length + 1
+            word
+        }
     }
 
     // ---- header ----
@@ -147,8 +162,12 @@ class GridRosterParser(private val types: List<ShiftType>, private val today: Lo
 
     /** Lower is better; null when the names don't match. Tries the name as written and surname first. */
     private fun score(row: List<String>, query: List<String>): Int? {
-        if (row.size != query.size) return null
-        return listOfNotNull(tokenScore(row, query), tokenScore(row, query.reversed())).minOrNull()
+        val tokenWise = if (row.size == query.size) listOfNotNull(tokenScore(row, query), tokenScore(row, query.reversed())) else emptyList()
+        // OCR often drops the spaces and confuses letters: compare the names with spaces removed.
+        val a = row.joinToString("")
+        val glued = listOf(query, query.reversed()).map { it.joinToString("") }.map { levenshtein(a, it) }
+            .filter { it <= maxOf(1, a.length / 6) }
+        return (tokenWise + glued).minOrNull()
     }
 
     private fun tokenScore(row: List<String>, query: List<String>): Int? {

@@ -212,4 +212,37 @@ class GridRosterParserTest {
         val lines = listOf(word("22/12", 40f, 100f), word("E", 200f, 102f), word("21/12", 40f, 60f)).toLines()
         assertEquals(listOf("21/12", "22/12 E"), lines.map { it.text })
     }
+
+    private fun realOcrWords(): List<OcrWord> =
+        javaClass.getResourceAsStream("/rosters/grid_real_ocr.tsv")!!.bufferedReader().readLines().filter { it.isNotBlank() }.map { line ->
+            val f = line.split("\t")
+            OcrWord(f[0], f[1].toFloat(), f[2].toFloat(), f[3].toFloat(), f[4].toFloat())
+        }
+
+    @Test
+    fun realOcrFixtureFindsUsersFourteenDays() {
+        val c = found(parser.parse(realOcrWords(), "Jamie Rivers"))
+        assertEquals(14, c.size)
+        val working = setOf(1, 2, 3, 7, 8, 9, 13)
+        for ((i, cand) in c.withIndex()) {
+            assertEquals(LocalDate.of(2026, 11, 30).plusDays(i.toLong()), cand.date)
+            if (i in working) {
+                assertEquals(OverrideKind.SWAP, cand.kind, "day $i")
+                assertEquals(1L, cand.shiftTypeId)
+                assertEquals(Confidence.HIGH, cand.confidence)
+            } else {
+                assertEquals(OverrideKind.OFF, cand.kind, "day $i")
+            }
+        }
+    }
+
+    @Test
+    fun gluedNamesMatch() {
+        val words = realOcrWords()
+        assertEquals(14, found(parser.parse(words, "Owen Smythe")).size)
+        assertEquals(14, found(parser.parse(words, "Rosa Jackman")).size)
+        assertEquals(14, found(parser.parse(words, "Jackman Rosa")).size)
+        assertEquals(14, found(parser.parse(words, "Rosa Jackmon")).size)
+        assertIs<GridResult.NameNotFound>(parser.parse(words, "Nobody Here"))
+    }
 }
