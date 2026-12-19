@@ -6,6 +6,7 @@ import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
@@ -13,7 +14,7 @@ import kotlinx.coroutines.launch
 class GlanceWidgetUpdater(private val context: Context) : WidgetUpdater {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    override fun update() {
+    override fun update(): Job =
         scope.launch {
             try {
                 ShiftWidget().updateAll(context)
@@ -23,7 +24,6 @@ class GlanceWidgetUpdater(private val context: Context) : WidgetUpdater {
                 Log.w(TAG, "Widget update failed", e)
             }
         }
-    }
 
     private companion object {
         const val TAG = "GlanceWidgetUpdater"

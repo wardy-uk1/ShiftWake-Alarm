@@ -123,6 +123,9 @@ class AlarmScheduler(
     /** Marks the cached alarm as fired so no later reschedule treats it as missed. */
     suspend fun markFired() = mutex.withLock {
         cache.load()?.let { cache.save(it.copy(fired = true)) }
+        // A fired alarm is no longer held by AlarmManager, so it must not linger as "registered" (or on the widget).
+        _registered.value = null
+        widget.update()
     }
 
     /**
@@ -131,27 +134,28 @@ class AlarmScheduler(
      * older ones are ignored.
      */
     fun scheduleFromCache() {
+        var restored: CachedAlarm? = null
         try {
-            restoreFromCache()
+            restored = restoreFromCache()
         } finally {
+            _registered.value = restored
             _settled.value = true
+            widget.update()
         }
     }
 
-    private fun restoreFromCache() {
-        val cached = cache.load() ?: return
+    /** Registers the cached alarm if still relevant; returns what was actually registered (null if nothing). */
+    private fun restoreFromCache(): CachedAlarm? {
+        val cached = cache.load() ?: return null
         val now = clock.instant()
         val at = when {
             cached.triggerAt.isAfter(now) -> cached.triggerAt
             !cached.fired && cached.originalTriggerAt.isAfter(now.minus(MISSED_WINDOW)) ->
                 now.plusSeconds(MISSED_SNOOZE_DELAY_SECONDS)
-            else -> return
+            else -> return null
         }
         val alarm = cached.copy(triggerAt = at)
-        if (register(alarm)) {
-            _registered.value = alarm
-            widget.update()
-        }
+        return alarm.takeIf { register(it) }
     }
 
     private fun register(alarm: CachedAlarm): Boolean {

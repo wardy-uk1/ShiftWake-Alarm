@@ -21,6 +21,9 @@ import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.width
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
@@ -56,35 +59,36 @@ class ShiftWidget : GlanceAppWidget() {
     private fun WidgetContent(state: WidgetState) {
         val size = LocalSize.current
         val context = LocalContext.current
-        val full = size.height >= FULL.height
-        val wide = size.width >= WIDE.width
-        val timeSize = if (full) 56.sp else if (wide) 36.sp else 28.sp
-        Column(
-            modifier = GlanceModifier
-                .fillMaxSize()
-                .background(GlanceTheme.colors.widgetBackground)
-                .cornerRadius(24.dp)
-                .padding(12.dp)
-                .clickable(actionStartActivity(Intent(context, MainActivity::class.java))),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = state.alarmTime ?: "--:--",
-                style = TextStyle(
-                    color = GlanceTheme.colors.primary, fontSize = timeSize, fontWeight = FontWeight.Bold,
-                ),
-            )
-            Text(
-                text = if (wide) shiftLine(state) else state.nextShiftLine.substringBefore(" ·"),
-                style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp),
-                maxLines = 1,
-            )
-            if (full && state.tomorrowLine.isNotEmpty()) {
-                Text(
-                    text = state.tomorrowLine,
-                    style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
-                    maxLines = 1,
-                )
+        val style = widgetStyle(size.width, size.height)
+        val time = state.alarmTime ?: "--:--"
+        val label = if (style.showStart) shiftLine(state) else state.nextShiftLine.substringBefore(" ·")
+        val timeStyle = TextStyle(
+            color = GlanceTheme.colors.primary, fontSize = style.timeSp.sp, fontWeight = FontWeight.Bold,
+        )
+        val lineStyle = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp)
+        val modifier = GlanceModifier
+            .fillMaxSize()
+            .background(GlanceTheme.colors.widgetBackground)
+            .cornerRadius(24.dp)
+            .padding(style.paddingDp.dp)
+            .clickable(actionStartActivity(Intent(context, MainActivity::class.java)))
+        if (style.lines == 0) {
+            Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+                Text(text = time, style = timeStyle, maxLines = 1)
+                Spacer(GlanceModifier.width(8.dp))
+                Text(text = label, style = lineStyle, maxLines = 1)
+            }
+        } else {
+            Column(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+                Text(text = time, style = timeStyle, maxLines = 1)
+                Text(text = label, style = lineStyle, maxLines = 1)
+                if (style.lines >= 2 && state.tomorrowLine.isNotEmpty()) {
+                    Text(
+                        text = state.tomorrowLine,
+                        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

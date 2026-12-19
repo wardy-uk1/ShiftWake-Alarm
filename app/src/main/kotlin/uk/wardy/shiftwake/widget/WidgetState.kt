@@ -30,7 +30,9 @@ fun widgetState(
     now: ZonedDateTime,
     zone: ZoneId,
 ): WidgetState {
-    val tomorrow = resolver?.let { tomorrowLine(it, now.withZoneSameInstant(zone).toLocalDate().plusDays(1)) } ?: ""
+    val tomorrowDate = now.withZoneSameInstant(zone).toLocalDate().plusDays(1)
+    // Redundant when the next shift is tomorrow: the shift line already says so.
+    val tomorrow = if (registered?.shiftDate == tomorrowDate) "" else resolver?.let { tomorrowLine(it, tomorrowDate) } ?: ""
     if (registered == null) return WidgetState("No alarms set", null, null, tomorrow)
     val line = if (registered.snoozeCount > 0) {
         "Snoozed: ${registered.label}"
@@ -45,18 +47,15 @@ fun widgetState(
     )
 }
 
+/** Like the calendar: shift names (overtime joined with "+"), else the rest type's short code or the status. */
 private fun tomorrowLine(resolver: RotaResolver, date: java.time.LocalDate): String {
     val day = resolver.resolveDay(date)
     val what = when {
-        day.shifts.isNotEmpty() -> day.shifts.first().type.name
+        day.shifts.isNotEmpty() -> day.shifts.joinToString(" + ") { it.type.name }
         day.status == OverrideKind.LEAVE -> "AL"
         day.status == OverrideKind.SICK -> "S"
         day.status != null -> "Off"
-        day.restType != null -> when (day.restType!!.name) {
-            "Leave" -> "AL"
-            "Sick" -> "S"
-            else -> "Off"
-        }
+        day.restType != null -> day.restType!!.shortCode.let { if (it == "O") "Off" else it }
         else -> return ""
     }
     return "Tomorrow: $what"

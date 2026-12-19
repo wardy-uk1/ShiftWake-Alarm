@@ -7,7 +7,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import uk.wardy.shiftwake.ShiftWakeApp
 import java.time.Clock
 import java.time.LocalTime
@@ -22,17 +27,28 @@ class MidnightReceiver : BroadcastReceiver() {
         handle(context, goAsync())
     }
 
+    /** Re-arms, re-plans and redraws; [pending] is finished only once all of that is done (or has failed). */
     internal fun handle(context: Context, pending: PendingResult?): Job {
         val graph = (context.applicationContext as ShiftWakeApp).graph
-        arm(context, graph.clock, graph.zone)
-        val job = graph.requestReschedule()
-        job.invokeOnCompletion { pending?.finish() }
-        return job
+        return scope.launch {
+            try {
+                arm(context, graph.clock, graph.zone)
+                graph.requestReschedule().join()
+                graph.widgetUpdater.update().join()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Midnight refresh failed", e)
+            } finally {
+                pending?.finish()
+            }
+        }
     }
 
     companion object {
         private const val REQUEST_CODE = 2
         private const val TAG = "MidnightReceiver"
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
         /** Registers one inexact alarm for the next 00:01 in [zone], replacing any earlier one. */
         fun arm(context: Context, clock: Clock, zone: ZoneId) {

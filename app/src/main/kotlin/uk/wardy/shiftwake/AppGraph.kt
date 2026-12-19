@@ -23,6 +23,7 @@ import uk.wardy.shiftwake.data.ShiftWakeDb
 import uk.wardy.shiftwake.ui.onboarding.SoundStore
 import uk.wardy.shiftwake.widget.GlanceWidgetUpdater
 import uk.wardy.shiftwake.widget.MidnightReceiver
+import uk.wardy.shiftwake.widget.WidgetUpdater
 import java.time.Clock
 import java.time.ZoneId
 
@@ -42,8 +43,9 @@ class AppGraph(
     }
     val sounds: SoundStore by lazy { SoundStore(context) }
     val snoozes: SnoozeStore by lazy { SnoozeStore(context) }
+    val widgetUpdater: WidgetUpdater by lazy { GlanceWidgetUpdater(context) }
     val scheduler: AlarmScheduler by lazy {
-        AlarmScheduler(context, repository, snoozes, clock, zone, NextAlarmNotifier(context, zone), widget = GlanceWidgetUpdater(context))
+        AlarmScheduler(context, repository, snoozes, clock, zone, NextAlarmNotifier(context, zone), widget = widgetUpdater)
     }
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

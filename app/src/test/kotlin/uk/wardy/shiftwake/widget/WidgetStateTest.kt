@@ -40,8 +40,22 @@ class WidgetStateTest {
 
     @Test
     fun stateForNextShift() {
+        // Tomorrow (Fri 18th) is a Late; the next shift is the day after.
+        val state = widgetState(earlyOn19th, resolver(listOf(2, 1, 3)), at("2026-12-17T20:00:00Z"), zone)
+        assertEquals(WidgetState("Early · Sat 19 Dec", "04:00", "05:00", "Tomorrow: Late"), state)
+    }
+
+    @Test
+    fun tomorrowHiddenWhenNextShiftIsTomorrow() {
         val state = widgetState(earlyOn19th, resolver(listOf(3, 1, 2)), at("2026-12-18T20:00:00Z"), zone)
-        assertEquals(WidgetState("Early · Sat 19 Dec", "04:00", "05:00", "Tomorrow: Early"), state)
+        assertEquals("", state.tomorrowLine)
+    }
+
+    @Test
+    fun tomorrowListsOvertime() {
+        val ot = DayOverride(anchor.plusDays(1), OverrideKind.OVERTIME, 2, null, null, null, Source.MANUAL)
+        val state = widgetState(null, resolver(listOf(1), listOf(ot)), at("2026-12-18T03:00:00Z"), zone)
+        assertEquals("Tomorrow: Early + Late", state.tomorrowLine)
     }
 
     @Test

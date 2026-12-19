@@ -4,9 +4,11 @@ import android.app.AlarmManager
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -73,7 +75,7 @@ class WidgetUpdateTest {
         val cache = PlannedCache(context).also { it.save(null) }
         val scheduler = AlarmScheduler(
             context, RotaRepository(db), snoozes, Clock.fixed(now, ZoneOffset.UTC), zone, null, cache,
-            WidgetUpdater { updates++ },
+            WidgetUpdater { updates++; Job().apply { complete() } },
         )
         scheduler.reschedule()
         assertEquals(1, updates)
@@ -81,6 +83,36 @@ class WidgetUpdateTest {
         assertEquals(2, updates)
         scheduler.scheduleFromCache()
         assertEquals(3, updates)
+        snoozes.clear()
+    }
+
+    @Test
+    fun armingTwiceLeavesOneMidnightAlarm() {
+        MidnightReceiver.arm(context, Clock.fixed(now, ZoneOffset.UTC), zone)
+        MidnightReceiver.arm(context, Clock.fixed(now, ZoneOffset.UTC), zone)
+        val alarms = shadowOf(context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).scheduledAlarms.toList()
+        assertEquals(listOf(Instant.parse("2026-12-19T00:01:00Z").toEpochMilli()), alarms.map { it.triggerAtMs })
+    }
+
+    @Test
+    fun firedThenFailingRescheduleClearsWidgetAlarm() = runBlocking {
+        var updates = 0
+        val snoozes = SnoozeStore(context).also { it.clear() }
+        val cache = PlannedCache(context).also { it.save(null) }
+        val alarm = CachedAlarm(now.minusSeconds(60), LocalDate.of(2026, 12, 18), LocalTime.of(5, 0), 0, "Early")
+        cache.save(alarm)
+        val scheduler = AlarmScheduler(
+            context, RotaRepository(ShiftWakeDb.createInMemory(context).also { it.close() }), snoozes, Clock.fixed(now, ZoneOffset.UTC), zone, null, cache,
+            WidgetUpdater { updates++; Job().apply { complete() } },
+        )
+        assertEquals(alarm, scheduler.registered.value)
+        scheduler.markFired()
+        assertNull(scheduler.registered.value)
+        val afterFired = updates
+        // The database is unreadable: reschedule throws and the caller falls back to the (fired) cache.
+        try { scheduler.reschedule() } catch (e: Exception) { scheduler.scheduleFromCache() }
+        assertNull(scheduler.registered.value)
+        assertTrue(updates > afterFired)
         snoozes.clear()
     }
 }
