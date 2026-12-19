@@ -14,6 +14,8 @@ data class CachedAlarm(
     val label: String,
     /** Set by AlarmReceiver once this alarm has fired, so a later reschedule never re-rings it. */
     val fired: Boolean = false,
+    /** The time the alarm was really due; differs from [triggerAt] only for a catch-up of a missed alarm. */
+    val originalTriggerAt: Instant = triggerAt,
 )
 
 /**
@@ -33,6 +35,7 @@ class PlannedCache(context: Context) {
                 .putInt(KEY_COUNT, p.snoozeCount)
                 .putString(KEY_LABEL, p.label)
                 .putBoolean(KEY_FIRED, p.fired)
+                .putLong(KEY_ORIGINAL, p.originalTriggerAt.toEpochMilli())
         }
         edit.commit()
     }
@@ -46,6 +49,7 @@ class PlannedCache(context: Context) {
             snoozeCount = prefs.getInt(KEY_COUNT, 0),
             label = prefs.getString(KEY_LABEL, "") ?: "",
             fired = prefs.getBoolean(KEY_FIRED, false),
+            originalTriggerAt = Instant.ofEpochMilli(prefs.getLong(KEY_ORIGINAL, prefs.getLong(KEY_AT, 0))),
         )
     }
 
@@ -57,5 +61,6 @@ class PlannedCache(context: Context) {
         const val KEY_COUNT = "snoozeCount"
         const val KEY_LABEL = "label"
         const val KEY_FIRED = "fired"
+        const val KEY_ORIGINAL = "originalTriggerAt"
     }
 }

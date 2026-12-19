@@ -56,10 +56,11 @@ class AlarmScheduler(
                     .firstOrNull { it.start == s.shiftStart }?.type?.name ?: "Shift"
                 add(CachedAlarm(maxOf(s.at, soon), s.shiftDate, s.shiftStart, s.snoozeCount, name))
             }
-            // An alarm that was registered but never fired (phone off) and passed recently still rings.
+            // An alarm that was due within the last two hours but never fired (phone off) still rings.
+            // A catch-up already registered keeps its trigger time, so back-to-back reschedules agree.
             cache.load()?.let { c ->
-                if (!c.fired && !c.triggerAt.isAfter(now) && c.triggerAt.isAfter(now.minus(MISSED_WINDOW))) {
-                    add(c.copy(triggerAt = soon))
+                if (!c.fired && !c.originalTriggerAt.isAfter(now) && c.originalTriggerAt.isAfter(now.minus(MISSED_WINDOW))) {
+                    add(c.copy(triggerAt = if (c.triggerAt.isAfter(now)) c.triggerAt else soon))
                 }
             }
             planned?.let {
@@ -100,7 +101,7 @@ class AlarmScheduler(
         val now = clock.instant()
         val at = when {
             cached.triggerAt.isAfter(now) -> cached.triggerAt
-            !cached.fired && cached.triggerAt.isAfter(now.minus(MISSED_WINDOW)) ->
+            !cached.fired && cached.originalTriggerAt.isAfter(now.minus(MISSED_WINDOW)) ->
                 now.plusSeconds(MISSED_SNOOZE_DELAY_SECONDS)
             else -> return
         }

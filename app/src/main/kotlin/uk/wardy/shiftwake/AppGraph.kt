@@ -43,8 +43,8 @@ class AppGraph(
      * [afterFire] first marks the alarm that just fired so it is not treated as missed.
      */
     fun requestReschedule(afterFire: Boolean = false): Job = guarded {
-        if (afterFire) scheduler.markFired()
         try {
+            if (afterFire) scheduler.markFired()
             scheduler.reschedule()
         } catch (e: CancellationException) {
             throw e

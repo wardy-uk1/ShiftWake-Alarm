@@ -295,4 +295,17 @@ class AlarmSchedulerTest {
         assertEquals(1, scheduledMillis().size)
         assertTrue("alarm_problem" !in shadowOf(nm).allNotifications.map { it.channelId })
     }
+
+    @Test
+    fun catchUpSurvivesBackToBackReschedules() {
+        everyDayEarly()
+        cache.save(cached(now.minusSeconds(3600)))
+        val soon = listOf(now.plusSeconds(5).toEpochMilli())
+        listOf(Intent.ACTION_LOCKED_BOOT_COMPLETED, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_TIME_CHANGED)
+            .forEach {
+                runBlocking { SystemEventsReceiver().handle(context, Intent(it), null).join() }
+                assertEquals(it, soon, scheduledMillis())
+            }
+        assertEquals(now.minusSeconds(3600), cache.load()!!.originalTriggerAt)
+    }
 }
