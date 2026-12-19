@@ -24,8 +24,8 @@ android {
         versionName = "1.0.0"
     }
 
-    // Release signing comes from the environment (CI secrets). Without it the release APK is
-    // debug-signed so it still builds and installs, but it is not a proper release signature.
+    // Release signing comes from the environment (CI secrets). CI fails tag builds without it.
+    // For local/non-tag builds the release APK falls back to debug signing with a warning.
     val signingKeystoreB64: String? = System.getenv("SIGNING_KEYSTORE_B64")?.takeIf { it.isNotBlank() }
     val releaseSigning = signingKeystoreB64?.let { b64 ->
         val keystore = layout.buildDirectory.file("signing/release.jks").get().asFile
@@ -44,7 +44,10 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = releaseSigning ?: signingConfigs.getByName("debug")
+            signingConfig = releaseSigning ?: run {
+                logger.warn("Release build is DEBUG-signed: signing secrets not set")
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

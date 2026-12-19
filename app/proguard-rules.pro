@@ -8,7 +8,7 @@
 -dontwarn androidx.room.paging.**
 
 # kotlinx.serialization: backup file models and their generated serializers.
--keepattributes *Annotation*, InnerClasses
+-keepattributes Signature, *Annotation*, InnerClasses, EnclosingMethod
 -dontnote kotlinx.serialization.**
 -keepclassmembers class uk.wardy.shiftwake.backup.** {
     *** Companion;

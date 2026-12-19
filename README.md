@@ -24,7 +24,7 @@ Only the single next alarm is scheduled, using the system alarm clock API, and a
 2. Open the file. Android will ask you to allow installs from this source (your browser or file manager); allow it for this install.
 3. Tap Install, then open ShiftWake Alarm. The setup screen opens first.
 
-Release APKs signed with the project key can be updated in place. If a release notes page warns that the APK is debug-signed, a later properly signed build may need the old one uninstalled first (back up first).
+Releases are signed with the ShiftWake release key, so each new release installs over the previous one and keeps your data.
 
 ## Permissions
 
@@ -36,6 +36,7 @@ Release APKs signed with the project key can be updated in place. If a release n
 | Battery optimisation exemption (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) | Stops the system delaying or killing the alarm. |
 | Run at boot (`RECEIVE_BOOT_COMPLETED`) | Restores the next alarm (and any snooze) after a reboot, even before first unlock. |
 | Foreground service, wake lock, vibrate | Play the alarm sound and vibration reliably. |
+| Network state (`ACCESS_NETWORK_STATE`) | Added by a library. It only reads connection status and gives no internet access. |
 | Set alarm in Clock (`com.android.alarm.permission.SET_ALARM`) | Creates and cancels the Clock-app backup alarm. |
 
 There is no internet permission. ShiftWake never uses the network.
@@ -72,4 +73,4 @@ Requires JDK 17 or newer (CI uses Temurin 21) and the Android SDK (platform 35).
 ./gradlew :app:lintDebug :app:assembleDebug
 ```
 
-CI (`.github/workflows/build.yml`) runs the same on every push and pull request and uploads the debug APK. Pushing a `v*` tag builds the release APK and attaches it to a GitHub Release. To sign it, set the repository secrets `SIGNING_KEYSTORE_B64` (base64 of the keystore), `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS` and `SIGNING_KEY_PASSWORD`; without them the release is debug-signed and the notes say so.
+CI (`.github/workflows/build.yml`) runs the same on every push and pull request and uploads the debug APK. Pushing a `v*` tag builds the release APK and attaches it to a GitHub Release. The release job needs the repository secrets `SIGNING_KEYSTORE_B64` (base64 of the keystore), `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS` and `SIGNING_KEY_PASSWORD`; a tag build fails if any is missing, and also if the tag does not match `versionName`. CI checks that no APK declares the INTERNET permission. Local builds without the secrets are debug-signed, with a Gradle warning.

@@ -34,6 +34,16 @@ jobs:
       - name: Lint and assemble debug
         run: ./gradlew :app:lintDebug :app:assembleDebug
 
+      - name: Guard against INTERNET permission (debug)
+        run: |
+          AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2"
+          PERMS="$("$AAPT2" dump permissions app/build/outputs/apk/debug/app-debug.apk)"
+          echo "$PERMS"
+          if echo "$PERMS" | grep -q 'android.permission.INTERNET'; then
+            echo "::error::The APK declares android.permission.INTERNET. ShiftWake must never have internet access."
+            exit 1
+          fi
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -70,16 +80,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Check for signing secrets
-        id: signing
         env:
           SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          if [ -n "$SIGNING_KEYSTORE_B64" ]; then
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::No signing secrets found, so the release APK will be debug-signed."
+          missing=""
+          for name in SIGNING_KEYSTORE_B64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Release builds must be signed. Missing repository secrets:$missing"
+            exit 1
           fi
+
+      - name: Check tag matches versionName
+        run: |
+          VERSION_NAME="$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)"
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$TAG_VERSION" != "$VERSION_NAME" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match versionName ${VERSION_NAME} in app/build.gradle.kts."
+            exit 1
+          fi
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
 
       - name: Assemble release APK
         env:
@@ -89,26 +113,24 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease
 
+      - name: Guard against INTERNET permission (release)
+        run: |
+          AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2"
+          PERMS="$("$AAPT2" dump permissions app/build/outputs/apk/release/app-release.apk)"
+          echo "$PERMS"
+          if echo "$PERMS" | grep -q 'android.permission.INTERNET'; then
+            echo "::error::The APK declares android.permission.INTERNET. ShiftWake must never have internet access."
+            exit 1
+          fi
+
       - name: Name the APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/ShiftWake-Alarm-${GITHUB_REF_NAME}.apk"
-
-      - name: Write release notes header
-        run: |
-          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
-            echo "Signed with the project release key." > notes.md
-          else
-            {
-              echo "**Warning: this APK is debug-signed.** No release signing key was configured when it was built."
-              echo "It installs and runs normally, but updates must be signed with the same key, so you may have to uninstall before moving to a properly signed build."
-            } > notes.md
-          fi
+          cp app/build/outputs/apk/release/app-release.apk "dist/ShiftWake-Alarm-v${VERSION_NAME}.apk"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.apk
-          body_path: notes.md
           generate_release_notes: true
           fail_on_unmatched_files: true
