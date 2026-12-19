@@ -19,7 +19,7 @@ class PdfSource(
 ) : ImportSource {
     override suspend fun extract(uri: Uri): Extracted {
         withContext(Dispatchers.IO) { PDFBoxResourceLoader.init(context.applicationContext) }
-        val words = mutableListOf<OcrWord>()
+        val pageWords = mutableListOf<List<OcrWord>>()
         var skipped = 0
         try {
             val doc = withContext(Dispatchers.IO) {
@@ -34,7 +34,7 @@ class PdfSource(
                 for (page in 0 until minOf(pages, MAX_PAGES)) {
                     val found = withContext(Dispatchers.IO) { textWords(doc, page) }
                     if (found.isNotEmpty()) {
-                        found.forEach { words.add(it.offset(page * PAGE_SPAN)) }
+                        pageWords.add(found)
                     } else {
                         val bitmap = withContext(Dispatchers.IO) {
                             // 300 dpi, but never more than MAX_SIDE pixels on the longest side.
@@ -43,7 +43,7 @@ class PdfSource(
                             renderer.renderImage(page, minOf(DPI / 72f, MAX_SIDE / longest))
                         }
                         try {
-                            ocr.recognise(bitmap).forEach { words.add(it.offset(page * PAGE_SPAN)) }
+                            pageWords.add(ocr.recognise(bitmap))
                         } finally {
                             bitmap.recycle()
                         }
@@ -58,10 +58,8 @@ class PdfSource(
             throw ImportException("Couldn't read that file", e)
         }
         val notice = if (skipped > 0) "Only the first $MAX_PAGES pages were read ($skipped more skipped)." else null
-        return Extracted.Words(words, notice)
+        return Extracted.Words(pageWords, notice)
     }
-
-    private fun OcrWord.offset(dy: Float) = copy(top = top + dy, bottom = bottom + dy)
 
     /** The words of one page's text layer with their positions, in points from the top left. */
     private fun textWords(doc: PDDocument, page: Int): List<OcrWord> {
@@ -105,6 +103,5 @@ class PdfSource(
         const val MAX_PAGES = 10
         const val DPI = 300f
         const val MAX_SIDE = 3_000f
-        const val PAGE_SPAN = 1_000_000f
     }
 }

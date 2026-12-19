@@ -55,11 +55,42 @@ class GridRosterParserTest {
         Person(listOf("Jo Tester"), leaveDays),
         Person(userName.split("|"), userDays),
         Person(listOf("Priya Sample"), plusDays),
-        Person(listOf("Robin Placeholder"), otherDays),
+        Person(listOf("Fake Foxtrot"), otherDays),
         Person(listOf("Lee Demo-Long", "Surname"), List(14) { listOf("12:00", "20:00") }),
     )
 
-    private fun grid(people: List<Person> = people(), splitDates: Boolean = true): List<OcrWord> {
+    private fun grid(
+        people: List<Person> = people(),
+        splitDates: Boolean = true,
+        header: Boolean = true,
+        footer: Boolean = false,
+    ): List<OcrWord> {
+        val words = mutableListOf<OcrWord>()
+        if (header) words += headerWords(splitDates)
+        // People.
+        for ((r, p) in people.withIndex()) {
+            val cy = 378f + r * 58f
+            val nameTop = cy - (p.name.size - 1) * 12f
+            for ((k, line) in p.name.withIndex()) for ((j, t) in line.split(" ").withIndex()) {
+                words += word(t, 40f + j * 70f + t.length * 4f, nameTop + k * 24f)
+            }
+            for ((i, cell) in p.days.withIndex()) {
+                val top = cy - (cell.count { it != "+1" } - 1) * 10.5f
+                var line = 0
+                for (t in cell) {
+                    if (t == "+1") words += word(t, colX[i] + 24f, top + (line - 1) * 21f - 6f)
+                    else words += word(t, colX[i], top + (line++) * 21f)
+                }
+            }
+        }
+        if (footer) {
+            val y = 378f + people.size * 58f + 400f
+            for ((j, t) in listOf("Page", "1", "of", "2").withIndex()) words += word(t, 40f + j * 50f, y)
+        }
+        return words
+    }
+
+    private fun headerWords(splitDates: Boolean): List<OcrWord> {
         val words = mutableListOf<OcrWord>()
         // Phone status bar and app title bar.
         words += word("07:35", 130f, 20f)
@@ -84,22 +115,6 @@ class GridRosterParserTest {
         for (i in 0 until 14) {
             words += word("51", colX[i], 307f)
             words += word("4", colX[i], 335f)
-        }
-        // People.
-        for ((r, p) in people.withIndex()) {
-            val cy = 378f + r * 58f
-            val nameTop = cy - (p.name.size - 1) * 12f
-            for ((k, line) in p.name.withIndex()) for ((j, t) in line.split(" ").withIndex()) {
-                words += word(t, 40f + j * 70f + t.length * 4f, nameTop + k * 24f)
-            }
-            for ((i, cell) in p.days.withIndex()) {
-                val top = cy - (cell.count { it != "+1" } - 1) * 10.5f
-                var line = 0
-                for (t in cell) {
-                    if (t == "+1") words += word(t, colX[i] + 24f, top + (line - 1) * 21f - 6f)
-                    else words += word(t, colX[i], top + (line++) * 21f)
-                }
-            }
         }
         return words
     }
@@ -195,7 +210,7 @@ class GridRosterParserTest {
     fun nameNotFoundListsNames() {
         val r = assertIs<GridResult.NameNotFound>(parser.parse(grid(), "Nobody Here"))
         assertEquals(
-            listOf("Sam Example", "Jo Tester", "Jamie Rivers", "Priya Sample", "Robin Placeholder", "Lee Demo-Long Surname"),
+            listOf("Sam Example", "Jo Tester", "Jamie Rivers", "Priya Sample", "Fake Foxtrot", "Lee Demo-Long Surname"),
             r.names,
         )
     }
@@ -236,13 +251,117 @@ class GridRosterParserTest {
         }
     }
 
+    private fun shape(c: List<Candidate>) = c.joinToString("") {
+        when (it.kind) { OverrideKind.OFF -> "O"; OverrideKind.LEAVE -> "L"; OverrideKind.SWAP -> "W"; else -> "?" }
+    }
+
     @Test
     fun gluedNamesMatch() {
         val words = realOcrWords()
-        assertEquals(14, found(parser.parse(words, "Owen Smythe")).size)
-        assertEquals(14, found(parser.parse(words, "Rosa Jackman")).size)
-        assertEquals(14, found(parser.parse(words, "Jackman Rosa")).size)
-        assertEquals(14, found(parser.parse(words, "Rosa Jackmon")).size)
+        fun person(name: String): List<Candidate> = found(parser.parse(words, name))
+        val a = person("Test Person A")
+        assertEquals("WWWOOOOWWWWOOO", shape(a))
+        assertEquals(LocalTime.of(8, 0), a.first().start)
+        assertEquals(LocalTime.of(20, 0), a.first().end)
+        val b = person("TestPersonB")
+        assertEquals("OLLLOOOWWWOOOW", shape(b))
+        assertEquals(LocalTime.NOON, b.first { it.kind == OverrideKind.SWAP }.start)
+        assertEquals(LocalTime.MIDNIGHT, b.first { it.kind == OverrideKind.SWAP }.end)
+        val c = person("Test Person C")
+        assertEquals("WOOOWWWOOOWWWO", shape(c))
+        assertEquals(LocalTime.of(4, 0), c.first().start)
+        assertEquals(LocalTime.of(16, 0), c.first().end)
+        // One slip in the glued name.
+        assertEquals(shape(c), shape(person("TestPersonCC")))
         assertIs<GridResult.NameNotFound>(parser.parse(words, "Nobody Here"))
+    }
+
+    @Test
+    fun matchedNameIsReturnedAsPrinted() {
+        assertEquals("Jamie Rivers", assertIs<GridResult.Found>(parser.parse(grid(), "rivers, jamie")).matchedName)
+    }
+
+    @Test
+    fun footerGapDoesNotMergeRows() {
+        val c = found(parser.parse(grid(footer = true), "Jamie Rivers"))
+        assertEquals(14, c.size)
+        assertEquals("OWWWOOOWWWOOOW", shape(c))
+    }
+
+    private val others = listOf(Person(listOf("Sam Example"), otherDays), Person(listOf("Jo Tester"), leaveDays))
+
+    @Test
+    fun twoPagePdfFindsUserOnPage1() {
+        val pages = listOf(grid(), grid(people = others, header = false))
+        assertEquals("OWWWOOOWWWOOOW", shape(found(parser.parsePages(pages, "Jamie Rivers"))))
+    }
+
+    @Test
+    fun continuationPageWithoutHeaderUsesPreviousColumns() {
+        val jamie = Person(listOf("Jamie Rivers"), userDays)
+        val pages = listOf(grid(people = others), grid(people = listOf(jamie, others[0]), header = false))
+        val c = found(parser.parsePages(pages, "Jamie Rivers"))
+        assertEquals("OWWWOOOWWWOOOW", shape(c))
+        assertEquals(LocalDate.of(2026, 11, 30), c.first().date)
+        // A name that is on neither page is still not found.
+        assertIs<GridResult.NameNotFound>(parser.parsePages(pages, "Nobody Here"))
+    }
+
+    private fun near(w: OcrWord, x: Float, y: Float) = w.centreY == y && Math.abs(w.centreX - x) < 50f
+
+    @Test
+    fun missingHeaderDateSynthesised() {
+        val words = grid().filterNot { near(it, colX[3], 222f) }
+        val c = found(parser.parse(words, "Jamie Rivers"))
+        assertEquals(14, c.size)
+        assertEquals(LocalDate.of(2026, 12, 3), c[3].date)
+        assertEquals(OverrideKind.SWAP, c[3].kind)
+    }
+
+    @Test
+    fun inconsistentHeaderIsUnreliable() {
+        val words = grid().map { if (it.text == "04" && near(it, colX[4], 222f)) it.copy(text = "09") else it }
+        assertIs<GridResult.Unreliable>(parser.parse(words, "Jamie Rivers"))
+    }
+
+    @Test
+    fun mixedCellGivesNoCandidate() {
+        val days = userDays.toMutableList().also { it[4] = listOf("OFF", "06:00", "14:15") }
+        val c = found(parser.parse(grid(people = listOf(Person(listOf("Jamie Rivers"), days))), "Jamie Rivers"))
+        assertEquals(13, c.size)
+        assertTrue(c.none { it.date == LocalDate.of(2026, 12, 4) })
+    }
+
+    @Test
+    fun shortNamesNeedExact() {
+        val grid = grid(people = listOf(Person(listOf("Ju Lo"), otherDays), Person(listOf("Jo Li"), leaveDays)))
+        assertEquals("OLLLOOOOOOOOOO", shape(found(parser.parse(grid, "Jo Li"))))
+        assertIs<GridResult.NameNotFound>(parser.parse(grid(people = listOf(Person(listOf("Ju Lo"), otherDays))), "Jo Li"))
+    }
+
+    @Test
+    fun similarNamesPickExact() {
+        val both = grid(people = listOf(Person(listOf("Jamie Riverse"), otherDays), Person(listOf("Jamie Rivers"), userDays)))
+        val r = assertIs<GridResult.Found>(parser.parse(both, "Jamie Rivers"))
+        assertEquals("Jamie Rivers", r.matchedName)
+        assertEquals("OWWWOOOWWWOOOW", shape(r.candidates))
+    }
+
+    @Test
+    fun tieIsAmbiguous() {
+        val both = grid(people = listOf(Person(listOf("Jamie Riverse"), otherDays), Person(listOf("Jamie Riverss"), userDays)))
+        assertEquals(listOf("Jamie Riverse", "Jamie Riverss"), assertIs<GridResult.Ambiguous>(parser.parse(both, "Jamie Rivers")).names)
+    }
+
+    @Test
+    fun titleBarWithTwoDatesIsNotTheHeader() {
+        val words = grid() + listOf(word("30 Nov", 400f, 78f), word("13 Dec", 600f, 78f))
+        assertEquals(found(parser.parse(grid(), "Jamie Rivers")), found(parser.parse(words, "Jamie Rivers")))
+    }
+
+    @Test
+    fun hasGridNeedsNoName() {
+        assertTrue(parser.hasGrid(listOf(grid())))
+        assertTrue(!parser.hasGrid(listOf(listOf(word("21/12", 40f, 60f), word("E", 200f, 61f)))))
     }
 }

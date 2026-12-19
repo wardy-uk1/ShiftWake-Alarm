@@ -57,12 +57,14 @@ fun ReviewScreen(vm: ImportViewModel, onBack: () -> Unit) {
     val rows by vm.rows.collectAsState()
     val types by vm.types.collectAsState()
     val notice by vm.notice.collectAsState()
+    val matchedName by vm.matchedName.collectAsState()
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     val error by vm.saveError.collectAsState()
     val saving by vm.saving.collectAsState()
     val count = rows.count { it.include }
 
     ScreenScaffold(title = "Check these shifts", onBack = onBack, scroll = false) {
+        matchedName?.let { Text("Shifts for $it", style = MaterialTheme.typography.titleMedium) }
         notice?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             itemsIndexed(rows) { i, row ->

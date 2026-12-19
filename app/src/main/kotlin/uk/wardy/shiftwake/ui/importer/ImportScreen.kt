@@ -65,13 +65,22 @@ fun ImportScreen(vm: ImportViewModel, onBack: () -> Unit, onDone: () -> Unit) {
             if (s.changeName) {
                 Button(onClick = { vm.askName() }, modifier = Modifier.fillMaxWidth()) { Text("Change name") }
             }
+            if (s.readWithoutNames) {
+                Button(onClick = { vm.readWithoutNames() }, modifier = Modifier.fillMaxWidth()) { Text("Read without names") }
+            }
             Button(onClick = { vm.reset() }, modifier = Modifier.fillMaxWidth()) { Text("Try another file") }
         }
         is ImportUi.NeedName -> {
             ScreenScaffold(title = "Import roster", onBack = back) {
-                Text("Reading your roster…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Waiting for your name…", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            NameDialog(initial = s.current, onSubmit = vm::submitName, onCancel = { vm.reset() })
+            NameDialog(initial = s.current, onSubmit = vm::submitName, onCancel = vm::readWithoutNames)
+        }
+        is ImportUi.PickName -> ScreenScaffold(title = "Which one is you?", onBack = back) {
+            Text("More than one name on the roster matches. Pick yours.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            s.names.forEach { n ->
+                Button(onClick = { vm.submitName(n) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(n) }
+            }
         }
         is ImportUi.Mapping -> ColumnMapScreen(s, vm, onBack = back)
         is ImportUi.Review -> ReviewScreen(vm, onBack = back)
@@ -114,6 +123,6 @@ private fun NameDialog(initial: String, onSubmit: (String) -> Unit, onCancel: ()
             }
         },
         confirmButton = { TextButton(onClick = { onSubmit(name) }, enabled = name.isNotBlank()) { Text("Continue") } },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Skip") } },
     )
 }

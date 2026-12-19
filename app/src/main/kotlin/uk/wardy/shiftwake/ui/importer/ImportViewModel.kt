@@ -69,16 +69,21 @@ sealed interface ImportUi {
     data class NeedName(val current: String = "") : ImportUi
 
     /** [changeName] adds a "Change name" action (the roster has no row with your name). */
-    data class Failed(val message: String, val changeName: Boolean = false) : ImportUi
+    data class Failed(val message: String, val changeName: Boolean = false, val readWithoutNames: Boolean = false) : ImportUi
+
+    /** Several rows match your name equally well: pick yours. */
+    data class PickName(val names: List<String>) : ImportUi
     data class Saved(val count: Int) : ImportUi
 }
 
 const val NO_SHIFTS_IMAGE = "No shifts found — try a clearer screenshot"
 const val NO_SHIFTS_COLUMNS = "No shifts found — check the columns you picked"
+const val UNRELIABLE_DATES = "This roster's dates couldn't be read clearly — try a sharper screenshot"
 const val CANT_READ = "Couldn't read that file"
 /** The "settings" preference holding the user's name as it appears on the roster. */
 const val PREF_ROSTER_NAME = "roster_name"
 private const val MAX_NOTE = 200
+private const val PAGE_SPAN = 1_000_000f
 private const val PREVIEW_ROWS = 5
 
 class ImportViewModel(
@@ -97,6 +102,10 @@ class ImportViewModel(
     private val _rows = MutableStateFlow<List<ReviewRow>>(emptyList())
     val rows: StateFlow<List<ReviewRow>> = _rows.asStateFlow()
 
+    /** The name as printed on the roster row these shifts came from; null for other imports. */
+    private val _matchedName = MutableStateFlow<String?>(null)
+    val matchedName: StateFlow<String?> = _matchedName.asStateFlow()
+
     /** A message from the source (e.g. pages skipped), shown above the review list. */
     private val _notice = MutableStateFlow<String?>(null)
     val notice: StateFlow<String?> = _notice.asStateFlow()
@@ -110,11 +119,12 @@ class ImportViewModel(
     private var parser: RosterParser? = null
     private var shiftTypes: List<ShiftType> = emptyList()
     private var today: LocalDate = LocalDate.now()
-    private var words: List<OcrWord> = emptyList()
+    private var pages: List<List<OcrWord>> = emptyList()
     private var existing: Map<LocalDate, List<DayOverride>> = emptyMap()
 
     fun load(uri: Uri) {
-        words = emptyList()
+        pages = emptyList()
+        _matchedName.value = null
         _state.value = ImportUi.Loading
         guarded {
             val extracted = sourceFor(uri).extract(uri)
@@ -124,7 +134,7 @@ class ImportViewModel(
             parser = RosterParser(shiftTypes, today)
             when (extracted) {
                 is Extracted.Words -> {
-                    words = extracted.words
+                    pages = extracted.pages
                     readWords()
                 }
                 is Extracted.Lines -> {
@@ -136,33 +146,56 @@ class ImportViewModel(
         }
     }
 
-    /** Reads the roster grid for the user's own row; with no grid in the words, falls back to reading lines. */
+    /**
+     * A grid roster (found without needing a name) is read for the user's own row; anything else is read as lines.
+     * The name is asked for only once a grid is found and none is saved.
+     */
     private suspend fun readWords() {
+        val grid = GridRosterParser(shiftTypes, today)
+        if (!grid.hasGrid(pages)) return readLines()
         val name = rosterName().trim()
         if (name.isEmpty()) {
             _state.value = ImportUi.NeedName()
             return
         }
-        when (val r = GridRosterParser(shiftTypes, today).parse(words, name)) {
+        when (val r = grid.parsePages(pages, name)) {
             is GridResult.Found ->
-                if (r.candidates.isEmpty()) _state.value = ImportUi.Failed(NO_SHIFTS_IMAGE) else showReview(r.candidates)
-            is GridResult.NoGrid -> {
-                val found = parser!!.parseLines(words.toLines())
-                if (found.isEmpty()) _state.value = ImportUi.Failed(NO_SHIFTS_IMAGE) else showReview(found)
-            }
-            is GridResult.NameNotFound -> _state.value = ImportUi.Failed("Couldn't find \"$name\" on this roster", changeName = true)
+                if (r.candidates.isEmpty()) _state.value = ImportUi.Failed(NO_SHIFTS_IMAGE)
+                else {
+                    _matchedName.value = r.matchedName
+                    showReview(r.candidates)
+                }
+            is GridResult.NoGrid -> readLines()
+            is GridResult.NameNotFound ->
+                _state.value = ImportUi.Failed("Couldn't find \"$name\" on this roster", changeName = true, readWithoutNames = true)
+            is GridResult.Ambiguous -> _state.value = ImportUi.PickName(r.names)
+            is GridResult.Unreliable -> _state.value = ImportUi.Failed(UNRELIABLE_DATES)
         }
+    }
+
+    /** Reads the words as text lines (every row of a grid mixed together). */
+    private suspend fun readLines() {
+        val lines = pages.flatMapIndexed { i, p -> p.toLines().map { it.copy(top = it.top + i * PAGE_SPAN) } }
+        val found = parser!!.parseLines(lines)
+        if (found.isEmpty()) _state.value = ImportUi.Failed(NO_SHIFTS_IMAGE) else showReview(found)
+    }
+
+    /** Skips the name and reads the roster as plain lines. */
+    fun readWithoutNames() {
+        if (pages.isEmpty()) return
+        _state.value = ImportUi.Loading
+        guarded { readLines() }
     }
 
     /** Shows the name question again, pre-filled with the saved name. */
     fun askName() {
-        if (words.isNotEmpty()) _state.value = ImportUi.NeedName(rosterName())
+        if (pages.isNotEmpty()) _state.value = ImportUi.NeedName(rosterName())
     }
 
     /** Remembers [name] as your name on the roster and reads the roster again with it. */
     fun submitName(name: String) {
         val trimmed = name.trim()
-        if (trimmed.isEmpty() || words.isEmpty()) return
+        if (trimmed.isEmpty() || pages.isEmpty()) return
         setRosterName(trimmed)
         _state.value = ImportUi.Loading
         guarded { readWords() }
@@ -314,7 +347,8 @@ class ImportViewModel(
     /** Back to the start (also used to cancel a load). */
     fun reset() {
         job?.cancel()
-        words = emptyList()
+        pages = emptyList()
+        _matchedName.value = null
         _saveError.value = null
         _rows.value = emptyList()
         _notice.value = null

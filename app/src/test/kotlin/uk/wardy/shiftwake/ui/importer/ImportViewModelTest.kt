@@ -271,10 +271,10 @@ class ImportViewModelTest {
     @Test
     fun importUsesGridWhenWordsHaveHeader() {
         storedName = "Jamie Rivers"
-        load(Extracted.Words(gridWords()))
+        load(Extracted.Words.of(gridWords()))
         val rows = vm.rows.value
         assertEquals(listOf(OverrideKind.OFF, OverrideKind.SWAP, OverrideKind.OFF), rows.map { it.candidate.kind })
-        // The seeded Early starts at 05:00, so 06:00-14:15 keeps its own times (to be checked).
+        // The seeded Early starts at 05:00, so 06:00-14:15 keeps its own times.
         assertEquals(LocalTime.of(6, 0), rows[1].candidate.start)
         assertEquals(LocalTime.of(14, 15), rows[1].candidate.end)
         assertEquals(listOf(mon21, tue22, LocalDate.of(2026, 12, 23)), rows.map { it.candidate.date })
@@ -283,13 +283,13 @@ class ImportViewModelTest {
     @Test
     fun wordsWithoutHeaderFallBackToLines() {
         storedName = "Jamie Rivers"
-        load(Extracted.Words(listOf(w("21/12", 40f, 60f), w("E", 200f, 61f), w("22/12", 40f, 120f), w("L", 200f, 121f))))
+        load(Extracted.Words.of(listOf(w("21/12", 40f, 60f), w("E", 200f, 61f), w("22/12", 40f, 120f), w("L", 200f, 121f))))
         assertEquals(listOf(early, late), vm.rows.value.map { it.candidate.shiftTypeId })
     }
 
     @Test
     fun missingNameAsksFirst() {
-        load(Extracted.Words(gridWords()), until = { it is ImportUi.NeedName })
+        load(Extracted.Words.of(gridWords()), until = { it is ImportUi.NeedName })
         assertEquals(ImportUi.NeedName(""), vm.state.value)
         vm.submitName("  Jamie Rivers ")
         runBlocking { withTimeout(10_000) { vm.state.first { it is ImportUi.Review } } }
@@ -300,12 +300,64 @@ class ImportViewModelTest {
     @Test
     fun nameNotFoundShowsError() {
         storedName = "Nobody Here"
-        load(Extracted.Words(gridWords()), until = { it is ImportUi.Failed })
-        assertEquals(ImportUi.Failed("Couldn't find \"Nobody Here\" on this roster", changeName = true), vm.state.value)
+        load(Extracted.Words.of(gridWords()), until = { it is ImportUi.Failed })
+        assertEquals(ImportUi.Failed("Couldn't find \"Nobody Here\" on this roster", changeName = true, readWithoutNames = true), vm.state.value)
         vm.askName()
         assertEquals(ImportUi.NeedName("Nobody Here"), vm.state.value)
         vm.submitName("Jamie Rivers")
         runBlocking { withTimeout(10_000) { vm.state.first { it is ImportUi.Review } } }
         assertEquals(3, vm.rows.value.size)
+    }
+
+    /** The grid plus a plain "24/12 E" line below it, which only the line reader can use. */
+    private fun gridWithLine() = gridWords() + listOf(w("24/12", 40f, 400f), w("E", 200f, 401f))
+
+    @Test
+    fun nonGridImageNeedsNoName() {
+        storedName = ""
+        load(Extracted.Words.of(listOf(w("21/12", 40f, 60f), w("E", 200f, 61f))))
+        assertEquals(listOf(early), vm.rows.value.map { it.candidate.shiftTypeId })
+        assertNull(vm.matchedName.value)
+    }
+
+    @Test
+    fun cancelNamePromptFallsBackToLines() {
+        load(Extracted.Words.of(gridWithLine()), until = { it is ImportUi.NeedName })
+        vm.readWithoutNames()
+        runBlocking { withTimeout(10_000) { vm.state.first { it is ImportUi.Review } } }
+        assertEquals(LocalDate.of(2026, 12, 24), vm.rows.value.single().candidate.date)
+    }
+
+    @Test
+    fun readWithoutNamesAction() {
+        storedName = "Nobody Here"
+        load(Extracted.Words.of(gridWithLine()), until = { it is ImportUi.Failed })
+        assertTrue((vm.state.value as ImportUi.Failed).readWithoutNames)
+        vm.readWithoutNames()
+        runBlocking { withTimeout(10_000) { vm.state.first { it is ImportUi.Review } } }
+        assertEquals(LocalDate.of(2026, 12, 24), vm.rows.value.single().candidate.date)
+    }
+
+    @Test
+    fun reviewShowsMatchedName() {
+        storedName = "rivers, jamie"
+        load(Extracted.Words.of(gridWords()))
+        assertEquals("Jamie Rivers", vm.matchedName.value)
+        vm.reset()
+        assertNull(vm.matchedName.value)
+    }
+
+    @Test
+    fun ambiguousNameAsksToPickAndRemembers() {
+        storedName = "Jamie Rivers"
+        val words = gridWords().map {
+            when (it.text) { "Sam" -> it.copy(text = "Jamie"); "Example" -> it.copy(text = "Riverse"); "Rivers" -> it.copy(text = "Riverss"); else -> it }
+        }
+        load(Extracted.Words.of(words), until = { it is ImportUi.PickName })
+        assertEquals(listOf("Jamie Riverse", "Jamie Riverss"), (vm.state.value as ImportUi.PickName).names)
+        vm.submitName("Jamie Riverss")
+        runBlocking { withTimeout(10_000) { vm.state.first { it is ImportUi.Review } } }
+        assertEquals("Jamie Riverss", storedName)
+        assertEquals("Jamie Riverss", vm.matchedName.value)
     }
 }

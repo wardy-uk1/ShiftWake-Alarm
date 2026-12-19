@@ -13,8 +13,12 @@ sealed interface Extracted {
     val notice: String?
 
     data class Lines(val lines: List<TextLine>, override val notice: String? = null) : Extracted
-    /** Positioned words (from OCR or a PDF's text layer), for reading a grid roster. */
-    data class Words(val words: List<OcrWord>, override val notice: String? = null) : Extracted
+    /** Positioned words per page (from OCR or a PDF's text layer), for reading a grid roster. */
+    data class Words(val pages: List<List<OcrWord>>, override val notice: String? = null) : Extracted {
+        companion object {
+            fun of(words: List<OcrWord>, notice: String? = null) = Words(listOf(words), notice)
+        }
+    }
     data class Rows(val rows: List<List<String>>, override val notice: String? = null) : Extracted
 }
 

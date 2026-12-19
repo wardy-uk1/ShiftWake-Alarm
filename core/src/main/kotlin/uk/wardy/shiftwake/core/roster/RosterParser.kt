@@ -17,9 +17,9 @@ class RosterParser(private val types: List<ShiftType>, private val today: LocalD
             add(Label(word(t.name), OverrideKind.SWAP, t.id))
             add(Label(word(t.shortCode, ignoreCase = false), OverrideKind.SWAP, t.id))
         }
-        for (w in listOf("Off", "RD", "Rest Day")) add(Label(word(w), OverrideKind.OFF, null))
-        for (w in listOf("AL", "Leave")) add(Label(word(w), OverrideKind.LEAVE, null))
-        add(Label(word("Sick"), OverrideKind.SICK, null))
+        for (w in OFF_WORDS) add(Label(word(w), OverrideKind.OFF, null))
+        for (w in LEAVE_WORDS) add(Label(word(w), OverrideKind.LEAVE, null))
+        add(Label(word(SICK_WORD), OverrideKind.SICK, null))
     }
 
     fun parseLines(lines: List<TextLine>): List<Candidate> {
@@ -126,20 +126,13 @@ class RosterParser(private val types: List<ShiftType>, private val today: LocalD
 
     /** With [endOfDay], "24:00" is accepted as the end of the day (00:00 the next day). */
     private fun toTime(h: String, m: String, endOfDay: Boolean = false): LocalTime? {
-        val hour = h.toInt()
-        val minute = m.toInt()
-        if (endOfDay && hour == 24 && minute == 0) return LocalTime.MIDNIGHT
-        return if (hour in 0..23 && minute in 0..59) LocalTime.of(hour, minute) else null
+        return clockTime(h.toInt(), m.toInt(), endOfDay)
     }
 
     private companion object {
         val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
-        /** Whole word, not touching letters, digits or a slash (so "N/A" and "E/L" never match N or E). */
-        fun word(w: String, ignoreCase: Boolean = true) = Regex(
-            "(?<![\\p{L}\\p{N}/])" + Regex.escape(w) + "(?![\\p{L}\\p{N}/])",
-            if (ignoreCase) setOf(RegexOption.IGNORE_CASE) else emptySet(),
-        )
+        fun word(w: String, ignoreCase: Boolean = true) = wordPattern(w, ignoreCase)
 
         val WEEKDAY = Regex("\\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\\b", RegexOption.IGNORE_CASE)
 

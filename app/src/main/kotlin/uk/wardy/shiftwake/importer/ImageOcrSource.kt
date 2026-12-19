@@ -36,7 +36,7 @@ class ImageOcrSource(private val context: Context) : ImportSource {
         } catch (e: java.io.IOException) {
             throw ImportException("Couldn't read that file", e)
         }
-        return Extracted.Words(recogniseWords(image))
+        return Extracted.Words.of(recogniseWords(image))
     }
 
     suspend fun recognise(bitmap: Bitmap): List<OcrWord> = recogniseWords(InputImage.fromBitmap(bitmap, 0))
