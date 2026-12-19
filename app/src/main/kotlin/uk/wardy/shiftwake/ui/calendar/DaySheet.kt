@@ -48,11 +48,12 @@ fun DaySheet(
     onDismiss: () -> Unit,
     onEditHoliday: (Holiday) -> Unit = {},
     onMarkHoliday: (LocalDate) -> Unit = {},
+    onDeleteHoliday: (Holiday) -> Unit = {},
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         DayPanel(
             detail, types, vm, Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp),
-            onEditHoliday, onMarkHoliday,
+            onEditHoliday, onMarkHoliday, onDeleteHoliday,
         )
     }
 }
@@ -66,6 +67,7 @@ fun DayPanel(
     modifier: Modifier = Modifier,
     onEditHoliday: (Holiday) -> Unit = {},
     onMarkHoliday: (LocalDate) -> Unit = {},
+    onDeleteHoliday: (Holiday) -> Unit = {},
 ) {
     var pick by rememberSaveable(detail.date) { mutableStateOf<String?>(null) }
     val working = types.filter { it.isWorking }
@@ -101,9 +103,10 @@ fun DayPanel(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.tertiary,
             )
+            if (detail.holidayNoAlarm) Text("No alarm — holiday", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { onEditHoliday(h) }, modifier = Modifier.weight(1f)) { Text("Edit") }
-                OutlinedButton(onClick = { vm.deleteHoliday(h.id) }, modifier = Modifier.weight(1f)) { Text("Delete") }
+                OutlinedButton(onClick = { onDeleteHoliday(h) }, modifier = Modifier.weight(1f)) { Text("Delete") }
             }
         }
         Text(detail.source, color = MaterialTheme.colorScheme.onSurfaceVariant)

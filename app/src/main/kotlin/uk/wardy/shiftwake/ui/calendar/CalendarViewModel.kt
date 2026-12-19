@@ -7,7 +7,9 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,6 +77,8 @@ data class DayDetail(
     /** True for a day off that comes from the cycle itself. */
     val cycleRest: Boolean,
     val holiday: Holiday? = null,
+    /** True when a working shift falls on a holiday and the setting silences holiday alarms. */
+    val holidayNoAlarm: Boolean = false,
 )
 
 private const val RANGE_MONTHS = 24L
@@ -93,6 +97,7 @@ class CalendarViewModel(
     private val zone: ZoneId,
     private val state: SavedStateHandle = SavedStateHandle(),
     settled: StateFlow<Boolean> = MutableStateFlow(true),
+    skipHolidays: Flow<Boolean> = flowOf(true),
 ) : ViewModel() {
     val today: LocalDate get() = LocalDate.now(clock.withZone(zone))
     private val thisMonth = YearMonth.from(today)
@@ -122,9 +127,9 @@ class CalendarViewModel(
 
     /** The selected day, or today when nothing is selected (the two-pane panel). */
     val panel: StateFlow<DayDetail> = combine(
-        repo.observeResolver(), repo.observeOverrides(), _selected,
-    ) { resolver, overrides, sel ->
-        buildDetail(resolver, overrides.filter { it.date == (sel ?: today) }, sel ?: today)
+        repo.observeResolver(), repo.observeOverrides(), _selected, skipHolidays,
+    ) { resolver, overrides, sel, skip ->
+        buildDetail(resolver, overrides.filter { it.date == (sel ?: today) }, sel ?: today, skip)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, buildDetail(null, emptyList(), _selected.value ?: today))
 
     /** "Checking alarms…" until the scheduler has settled (first reschedule or cache restore) with nothing known. */
@@ -219,7 +224,12 @@ class CalendarViewModel(
         return MonthUi(ym, days, canGoPrev = ym > first, canGoNext = ym < last)
     }
 
-    private fun buildDetail(resolver: RotaResolver?, overrides: List<DayOverride>, date: LocalDate): DayDetail {
+    private fun buildDetail(
+        resolver: RotaResolver?,
+        overrides: List<DayOverride>,
+        date: LocalDate,
+        skipHolidays: Boolean = true,
+    ): DayDetail {
         val r = resolver?.resolveDay(date)
         val source = when {
             overrides.isEmpty() -> "From your cycle"
@@ -236,12 +246,18 @@ class CalendarViewModel(
             skipped = r?.alarmSkipped == true,
             cycleRest = r?.restType != null,
             holiday = r?.holiday,
+            holidayNoAlarm = skipHolidays && r?.holiday != null && r.shifts.isNotEmpty(),
         )
     }
 
     companion object {
         fun factory(graph: AppGraph): ViewModelProvider.Factory = viewModelFactory {
-            initializer { CalendarViewModel(graph.repository, graph.scheduler.registered, graph.clock, graph.zone, createSavedStateHandle()) }
+            initializer {
+                CalendarViewModel(
+                    graph.repository, graph.scheduler.registered, graph.clock, graph.zone, createSavedStateHandle(),
+                    skipHolidays = graph.skipHolidaysFlow,
+                )
+            }
         }
     }
 }

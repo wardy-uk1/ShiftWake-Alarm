@@ -8,6 +8,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import uk.wardy.shiftwake.alarm.AlarmScheduler
@@ -51,6 +54,16 @@ class AppGraph(
     fun setSkipHolidays(value: Boolean): Job {
         settings.edit().putBoolean(PREF_SKIP_HOLIDAYS, value).apply()
         return requestReschedule()
+    }
+
+    /** Emits the "No alarms on holidays" setting now and after every change. */
+    val skipHolidaysFlow: Flow<Boolean> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == PREF_SKIP_HOLIDAYS) trySend(skipHolidays())
+        }
+        trySend(skipHolidays())
+        settings.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { settings.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     val importSources: ImportSources by lazy { ImportSources(context) }

@@ -133,6 +133,22 @@ class CalendarScreenTest {
 
     @Test
     @Config(qualifiers = "w1280dp-h800dp")
+    fun dayPanelDeleteOffersUndo() {
+        val id = runBlocking { repo.upsertHoliday(Holiday(0, LocalDate.of(2026, 12, 18), LocalDate.of(2026, 12, 24), "Skiing")) }
+        show()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Holiday: Skiing (18 Dec – 24 Dec)").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("No alarm — holiday").assertIsDisplayed()
+        rule.onNodeWithText("Delete").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Undo").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Holiday deleted").assertIsDisplayed()
+        assertTrue(runBlocking { repo.observeHolidays().first() }.isEmpty())
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitUntil(5_000) { runBlocking { repo.observeHolidays().first() }.isNotEmpty() }
+        assertEquals(Holiday(id, LocalDate.of(2026, 12, 18), LocalDate.of(2026, 12, 24), "Skiing"), runBlocking { repo.observeHolidays().first() }.single())
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp")
     fun markHolidayOpensEditorPrefilledWithTheDay() {
         show()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("Mark holiday…").fetchSemanticsNodes().isNotEmpty() }

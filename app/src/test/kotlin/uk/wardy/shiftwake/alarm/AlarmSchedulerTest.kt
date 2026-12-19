@@ -348,4 +348,18 @@ class AlarmSchedulerTest {
         val locked = AlarmScheduler(context, repo, snoozes, clock, zone, null, cache, skipHolidays = { error("locked") })
         assertEquals(earlyAlarm.plusSeconds(86400), locked.reschedule()!!.triggerAt)
     }
+
+    @Test
+    fun catchUpDroppedWhenItsDayIsNowAHoliday() = runBlocking {
+        everyDayEarly()
+        repo.upsertHoliday(Holiday(0, LocalDate.of(2026, 12, 19), LocalDate.of(2026, 12, 19), null))
+        cache.save(cached(now.minusSeconds(60)))
+        // Skipping: the missed 19th alarm is dropped; the next real one is the 20th.
+        val skipping = AlarmScheduler(context, repo, snoozes, clock, zone, null, cache, skipHolidays = { true })
+        assertEquals(earlyAlarm.plusSeconds(86400), skipping.reschedule()!!.triggerAt)
+        // Not skipping: it still rings as a catch-up.
+        cache.save(cached(now.minusSeconds(60)))
+        val ringing = AlarmScheduler(context, repo, snoozes, clock, zone, null, cache, skipHolidays = { false })
+        assertEquals(now.plusSeconds(5), ringing.reschedule()!!.triggerAt)
+    }
 }

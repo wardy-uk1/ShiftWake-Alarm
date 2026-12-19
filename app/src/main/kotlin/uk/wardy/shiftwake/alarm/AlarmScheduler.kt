@@ -80,7 +80,8 @@ class AlarmScheduler(
             // An alarm that was due within the last two hours but never fired (phone off) still rings.
             // A catch-up already registered keeps its trigger time, so back-to-back reschedules agree.
             cache.load()?.let { c ->
-                if (!c.fired && !c.originalTriggerAt.isAfter(now) && c.originalTriggerAt.isAfter(now.minus(MISSED_WINDOW))) {
+                val nowHoliday = skip && resolver.resolveDay(c.shiftDate).holiday != null
+                if (!nowHoliday && !c.fired && !c.originalTriggerAt.isAfter(now) && c.originalTriggerAt.isAfter(now.minus(MISSED_WINDOW))) {
                     add(c.copy(triggerAt = if (c.triggerAt.isAfter(now)) c.triggerAt else soon))
                 }
             }

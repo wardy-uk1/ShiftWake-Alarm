@@ -53,6 +53,12 @@ fun holidayError(start: LocalDate, end: LocalDate): String? = when {
     else -> null
 }
 
+/** The Material3 date picker works in UTC milliseconds at midnight; this is the date it means. */
+fun epochDayFromPickerMillis(millis: Long): Long = Math.floorDiv(millis, MILLIS_PER_DAY)
+
+/** The picker's UTC-midnight milliseconds for an epoch day. */
+fun pickerMillisFromEpochDay(epochDay: Long): Long = epochDay * MILLIS_PER_DAY
+
 private enum class Picking { START, END }
 
 /**
@@ -117,13 +123,13 @@ fun HolidayEditorDialog(
 
     picking?.let { which ->
         val isStart = which == Picking.START.name
-        val state = rememberDatePickerState(initialSelectedDateMillis = (if (isStart) startDay else endDay) * MILLIS_PER_DAY)
+        val state = rememberDatePickerState(initialSelectedDateMillis = pickerMillisFromEpochDay(if (isStart) startDay else endDay))
         DatePickerDialog(
             onDismissRequest = { picking = null },
             confirmButton = {
                 TextButton(onClick = {
                     state.selectedDateMillis?.let { ms ->
-                        val day = Math.floorDiv(ms, MILLIS_PER_DAY)
+                        val day = epochDayFromPickerMillis(ms)
                         if (isStart) {
                             startDay = day
                             // Moving the start past the end drags the end along, so a new holiday stays one valid range.

@@ -159,7 +159,10 @@ class OnboardingViewModel(
     }
 
     private suspend fun describeNextAlarm(): String {
-        val planned = nextAlarm(repo.currentResolver(), clock.instant().atZone(zone), zone)
+        val planned = nextAlarm(
+            repo.currentResolver(), clock.instant().atZone(zone), zone,
+            skipHolidays = prefs.getBoolean(uk.wardy.shiftwake.PREF_SKIP_HOLIDAYS, true),
+        )
             ?: return "No upcoming alarm."
         val whenText = planned.triggerAt.format(DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.UK))
         return "$whenText (${planned.shift.type.name})"

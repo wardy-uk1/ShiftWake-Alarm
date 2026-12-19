@@ -23,6 +23,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,7 +73,19 @@ fun CalendarScreen(
     val onMarkHoliday: (java.time.LocalDate) -> Unit = { editor = "new:${it.toEpochDay()}" }
     val onEditHoliday: (uk.wardy.shiftwake.core.model.Holiday) -> Unit = { editor = "edit:${it.id}" }
     val expanded = windowWidthClass() == WindowWidthSizeClass.Expanded
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val onDeleteHoliday: (uk.wardy.shiftwake.core.model.Holiday) -> Unit = { h ->
+        vm.deleteHoliday(h.id)
+        // The bottom sheet would cover the snackbar, so close it first.
+        if (!expanded) vm.select(null)
+        scope.launch {
+            // Undo re-saves with the same id, restoring the holiday exactly.
+            if (snackbar.showSnackbar("Holiday deleted", actionLabel = "Undo") == SnackbarResult.ActionPerformed) vm.saveHoliday(h)
+        }
+    }
 
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         PermissionsBanner(missing = missing, onFix = onFix)
         FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
@@ -80,13 +98,18 @@ fun CalendarScreen(
                 Column(Modifier.weight(3f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     MonthPane(vm, month, header, selected ?: vm.today)
                 }
-                DayPanel(panel, types, vm, Modifier.weight(2f).padding(bottom = 16.dp), onEditHoliday, onMarkHoliday)
+                DayPanel(panel, types, vm, Modifier.weight(2f).padding(bottom = 16.dp), onEditHoliday, onMarkHoliday, onDeleteHoliday)
             }
         } else {
             AdaptiveColumn(scroll = true) { MonthPane(vm, month, header, selected) }
             // The panel flow can lag the tap by a frame; wait until it describes the tapped day.
-            if (selected != null && panel.date == selected) DaySheet(panel, types, vm, onDismiss = { vm.select(null) }, onEditHoliday = onEditHoliday, onMarkHoliday = onMarkHoliday)
+            if (selected != null && panel.date == selected) DaySheet(panel, types, vm, onDismiss = { vm.select(null) }, onEditHoliday = onEditHoliday, onMarkHoliday = onMarkHoliday, onDeleteHoliday = onDeleteHoliday)
         }
+    }
+    SnackbarHost(
+        snackbar,
+        Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing),
+    )
     }
 
     editor?.let { key ->

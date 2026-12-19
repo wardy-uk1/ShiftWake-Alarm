@@ -106,4 +106,17 @@ class HolidaysScreenTest {
         assertTrue(holidayError(d(12, 2), d(12, 1)) != null)
         assertTrue(holidayError(d(1, 1), LocalDate.of(2027, 1, 2)) != null) // 367 days
     }
+
+    @Test
+    fun pickerMillisRoundTripOnBstDate() {
+        val bstDay = LocalDate.of(2026, 7, 1) // UK summer time: local midnight is 23:00 UTC the day before
+        val millis = pickerMillisFromEpochDay(bstDay.toEpochDay())
+        assertEquals(java.time.Instant.parse("2026-07-01T00:00:00Z").toEpochMilli(), millis)
+        assertEquals(bstDay, LocalDate.ofEpochDay(epochDayFromPickerMillis(millis)))
+        // Any time during that UTC day still means 1 July, and the last millisecond before it means 30 June.
+        assertEquals(bstDay, LocalDate.ofEpochDay(epochDayFromPickerMillis(millis + 86_399_999L)))
+        assertEquals(bstDay.minusDays(1), LocalDate.ofEpochDay(epochDayFromPickerMillis(millis - 1)))
+        // Before 1970 floors rather than truncates.
+        assertEquals(-1L, epochDayFromPickerMillis(-1L))
+    }
 }
