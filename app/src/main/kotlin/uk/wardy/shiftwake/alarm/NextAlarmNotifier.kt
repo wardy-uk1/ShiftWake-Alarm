@@ -12,17 +12,25 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import uk.wardy.shiftwake.MainActivity
-import uk.wardy.shiftwake.core.alarm.PlannedAlarm
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Shows (or removes) a quiet ongoing notification such as "Next: Early Sat 04:15". */
-class NextAlarmNotifier(private val context: Context) {
-    private val formatter = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.UK)
+class NextAlarmNotifier(
+    private val context: Context,
+    private val zone: ZoneId = ZoneId.of("Europe/London"),
+) {
+    private val dayTime = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.UK)
+    private val timeOnly = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)
 
-    fun text(alarm: PlannedAlarm): String = "Next: ${alarm.shift.type.name} ${alarm.triggerAt.format(formatter)}"
+    fun text(alarm: CachedAlarm): String {
+        val at = alarm.triggerAt.atZone(zone)
+        return if (alarm.snoozeCount > 0) "Snoozed: ${alarm.label} ${at.format(timeOnly)}"
+        else "Next: ${alarm.label} ${at.format(dayTime)}"
+    }
 
-    fun show(alarm: PlannedAlarm?) {
+    fun show(alarm: CachedAlarm?) {
         val manager = NotificationManagerCompat.from(context)
         if (alarm == null) {
             manager.cancel(NOTIFICATION_ID)

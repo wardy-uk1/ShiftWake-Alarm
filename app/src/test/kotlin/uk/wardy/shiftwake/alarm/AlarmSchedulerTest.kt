@@ -39,6 +39,7 @@ class AlarmSchedulerTest {
     private lateinit var db: ShiftWakeDb
     private lateinit var repo: RotaRepository
     private lateinit var snoozes: SnoozeStore
+    private lateinit var cache: PlannedCache
     private lateinit var scheduler: AlarmScheduler
     private lateinit var alarmManager: AlarmManager
 
@@ -52,6 +53,8 @@ class AlarmSchedulerTest {
         repo = RotaRepository(db)
         snoozes = SnoozeStore(context)
         snoozes.clear()
+        cache = PlannedCache(context)
+        cache.save(null)
         scheduler = AlarmScheduler(context, repo, snoozes, clock, zone)
         alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     }
@@ -76,7 +79,7 @@ class AlarmSchedulerTest {
         everyDayEarly()
         val planned = scheduler.reschedule()
         assertNotNull(planned)
-        assertEquals(earlyAlarm.toEpochMilli(), planned!!.triggerAt.toInstant().toEpochMilli())
+        assertEquals(earlyAlarm.toEpochMilli(), planned!!.triggerAt.toEpochMilli())
         val alarms = shadowOf(alarmManager).scheduledAlarms.toList()
         assertEquals(1, alarms.size)
         assertEquals(earlyAlarm.toEpochMilli(), alarms[0].triggerAtMs)
@@ -131,8 +134,9 @@ class AlarmSchedulerTest {
         snoozes.set(snoozeAt, LocalDate.of(2026, 12, 18), LocalTime.of(21, 0), 2)
         val planned = scheduler.reschedule()
         assertEquals(listOf(snoozeAt.toEpochMilli()), scheduledMillis())
-        // The returned plan is still the next regular alarm (used for the notification).
-        assertEquals(earlyAlarm.toEpochMilli(), planned!!.triggerAt.toInstant().toEpochMilli())
+        // The returned value is what was registered: the snooze.
+        assertEquals(snoozeAt.toEpochMilli(), planned!!.triggerAt.toEpochMilli())
+        assertEquals(2, planned.snoozeCount)
     }
 
     @Test
@@ -172,5 +176,62 @@ class AlarmSchedulerTest {
         assertEquals(LocalDate.of(2026, 12, 19).toEpochDay(), intent.getLongExtra(AlarmScheduler.EXTRA_SHIFT_DATE, -1))
         assertEquals(LocalTime.of(5, 0).toSecondOfDay(), intent.getIntExtra(AlarmScheduler.EXTRA_SHIFT_START_SECOND, -1))
         assertEquals(0, intent.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_COUNT, -1))
+    }
+
+    private fun cached(at: Instant, count: Int = 0) =
+        CachedAlarm(at, LocalDate.of(2026, 12, 19), LocalTime.of(5, 0), count, "Early")
+
+    @Test
+    fun lockedBootUsesCacheWithoutDb() {
+        everyDayEarly()
+        runBlocking { scheduler.reschedule() }
+        alarmManager.cancel(android.app.PendingIntent.getBroadcast(
+            context, 1, Intent(AlarmScheduler.ACTION_ALARM_FIRE).setComponent(
+                android.content.ComponentName(context, AlarmReceiver::class.java)),
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE))
+        assertTrue(scheduledMillis().isEmpty())
+        db.close() // the credential-protected DB is unreadable before unlock
+        AlarmScheduler(context, repo, SnoozeStore(context), clock, zone).scheduleFromCache()
+        assertEquals(listOf(earlyAlarm.toEpochMilli()), scheduledMillis())
+    }
+
+    @Test
+    fun cacheClearedWhenNothingScheduled() = runBlocking {
+        everyDayEarly()
+        scheduler.reschedule()
+        assertNotNull(cache.load())
+        repo.setCycle(Cycle(LocalDate.of(2026, 12, 19), listOf(db.shiftTypes().getAll().first { it.name == "Off" }.id)))
+        scheduler.reschedule()
+        assertNull(cache.load())
+    }
+
+    @Test
+    fun cachedPassedWithinTwoHoursFiresSoon() {
+        cache.save(cached(now.minusSeconds(3600)))
+        scheduler.scheduleFromCache()
+        assertEquals(listOf(now.plusSeconds(5).toEpochMilli()), scheduledMillis())
+    }
+
+    @Test
+    fun cacheOlderThanTwoHoursIgnored() {
+        cache.save(cached(now.minusSeconds(2 * 3600 + 60)))
+        scheduler.scheduleFromCache()
+        assertTrue(scheduledMillis().isEmpty())
+    }
+
+    @Test
+    fun cacheMirrorsSnoozeWhenSnoozeWins() = runBlocking {
+        everyDayEarly()
+        val snoozeAt = Instant.parse("2026-12-19T01:00:00Z")
+        snoozes.set(snoozeAt, LocalDate.of(2026, 12, 19), LocalTime.of(5, 0), 2)
+        scheduler.reschedule()
+        assertEquals(CachedAlarm(snoozeAt, LocalDate.of(2026, 12, 19), LocalTime.of(5, 0), 2, "Early"), cache.load())
+    }
+
+    @Test
+    fun notifierTextForRegularAndSnooze() {
+        val n = NextAlarmNotifier(context)
+        assertEquals("Next: Early Sat 04:00", n.text(cached(earlyAlarm)))
+        assertEquals("Snoozed: Early 04:24", n.text(cached(Instant.parse("2026-12-19T04:24:00Z"), 1)))
     }
 }

@@ -19,7 +19,20 @@ class SystemEventsReceiver : BroadcastReceiver() {
 
     internal fun handle(context: Context, intent: Intent, pending: PendingResult?): Job {
         Log.i(TAG, "Received ${intent.action}")
-        return rescheduleAsync(context.applicationContext as ShiftWakeApp, pending)
+        val app = context.applicationContext as ShiftWakeApp
+        if (intent.action == Intent.ACTION_LOCKED_BOOT_COMPLETED) {
+            // Credential-protected storage (the database) is not readable yet: restore from the cache only.
+            return scope.launch {
+                try {
+                    app.graph.scheduler.scheduleFromCache()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Restore from cache failed", e)
+                } finally {
+                    pending?.finish()
+                }
+            }
+        }
+        return rescheduleAsync(app, pending)
     }
 
     companion object {
