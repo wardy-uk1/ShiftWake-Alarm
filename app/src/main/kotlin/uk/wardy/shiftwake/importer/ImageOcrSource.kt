@@ -6,8 +6,11 @@ import android.net.Uri
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import uk.wardy.shiftwake.core.roster.TextLine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -36,11 +39,22 @@ internal fun groupIntoRows(boxes: List<OcrBox>): List<TextLine> {
 
 /** Reads text from a screenshot or photo with ML Kit's bundled Latin model (on device, no network). */
 class ImageOcrSource(private val context: Context) : ImportSource {
-    private val recogniser by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    private var client: TextRecognizer? = null
+
+    @Synchronized
+    private fun recogniser(): TextRecognizer =
+        client ?: TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).also { client = it }
+
+    /** Releases the model; the next read loads it again. */
+    @Synchronized
+    fun close() {
+        client?.close()
+        client = null
+    }
 
     override suspend fun extract(uri: Uri): Extracted {
         val image = try {
-            InputImage.fromFilePath(context, uri)
+            withContext(Dispatchers.IO) { InputImage.fromFilePath(context, uri) }
         } catch (e: java.io.IOException) {
             throw ImportException("Couldn't read that file", e)
         }
@@ -51,7 +65,7 @@ class ImageOcrSource(private val context: Context) : ImportSource {
 
     private suspend fun recognise(image: InputImage): List<TextLine> {
         val result = try {
-            recogniser.process(image).await()
+            recogniser().process(image).await()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

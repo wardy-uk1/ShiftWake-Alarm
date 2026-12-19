@@ -8,6 +8,7 @@ import org.xmlpull.v1.XmlPullParser
 import uk.wardy.shiftwake.core.roster.CellNormaliser
 import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.io.OutputStream
 import java.util.zip.ZipInputStream
 
 /**
@@ -17,23 +18,33 @@ import java.util.zip.ZipInputStream
  * XLSX uses a small reader (ZipInputStream and XmlPullParser) rather than fastexcel-reader, which needs
  * javax.xml.stream, missing on Android.
  */
-class CsvXlsxSource(private val open: (Uri) -> InputStream?) : ImportSource {
+class CsvXlsxSource(
+    private val size: (Uri) -> Long? = { null },
+    private val open: (Uri) -> InputStream?,
+) : ImportSource {
     override suspend fun extract(uri: Uri): Extracted = withContext(Dispatchers.IO) {
+        if ((size(uri) ?: 0L) > MAX_FILE_BYTES) throw ImportException(TOO_BIG)
         val bytes = try {
-            open(uri)?.use { it.readBytes() }
+            open(uri)?.use { readBounded(it, MAX_FILE_BYTES) }
         } catch (e: java.io.IOException) {
             throw ImportException("Couldn't read that file", e)
         } ?: throw ImportException("Couldn't read that file")
-        Extracted.Rows(parse(bytes))
+        val rows = parse(bytes)
+        Extracted.Rows(rows, if (rows.size >= MAX_ROWS) "Only the first $MAX_ROWS rows were read." else null)
     }
 
+    /** Rows of normalised cells, at most [MAX_ROWS] rows of [MAX_COLUMNS] columns. */
     fun parse(bytes: ByteArray): List<List<String>> = try {
         val rows = if (bytes.size > 1 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
             XlsxReader.read(bytes)
         } else {
             CsvReader.read(bytes.toString(Charsets.UTF_8))
         }
-        rows.map { row -> row.map { CellNormaliser.normalise(it) } }.filter { r -> r.any { it.isNotEmpty() } }
+        rows.asSequence()
+            .map { row -> row.take(MAX_COLUMNS).map { CellNormaliser.normalise(it) } }
+            .filter { r -> r.any { it.isNotEmpty() } }
+            .take(MAX_ROWS)
+            .toList()
     } catch (e: ImportException) {
         throw e
     } catch (e: Exception) {
@@ -53,7 +64,7 @@ internal object CsvReader {
         var i = 0
         fun endCell() { row.add(cell.toString()); cell.clear() }
         fun endRow() { endCell(); rows.add(row); row = mutableListOf() }
-        while (i < text.length) {
+        while (i < text.length && rows.size <= MAX_ROWS * 2) {
             val c = text[i]
             when {
                 quoted && c == '"' && text.getOrNull(i + 1) == '"' -> { cell.append('"'); i++ }
@@ -75,32 +86,67 @@ internal object XlsxReader {
     private val BUILT_IN_DATE_TIME = (14..22).toSet() + (45..47).toSet()
 
     fun read(bytes: ByteArray): List<List<String>> {
-        var sheet: ByteArray? = null
-        var sheetName = ""
-        var shared: ByteArray? = null
-        var styles: ByteArray? = null
+        val files = mutableMapOf<String, ByteArray>()
+        var total = 0L
         ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
             while (true) {
                 val e = zip.nextEntry ?: break
-                when {
-                    e.name == "xl/sharedStrings.xml" -> shared = zip.readBytes()
-                    e.name == "xl/styles.xml" -> styles = zip.readBytes()
-                    e.name.startsWith("xl/worksheets/") && e.name.endsWith(".xml") ->
-                        // sheet1 wins; otherwise the first by name.
-                        if (sheet == null || e.name == "xl/worksheets/sheet1.xml" ||
-                            (sheetName != "xl/worksheets/sheet1.xml" && e.name < sheetName)
-                        ) {
-                            sheet = zip.readBytes()
-                            sheetName = e.name
-                        }
-                }
+                val wanted = e.name == "xl/workbook.xml" || e.name == "xl/_rels/workbook.xml.rels" ||
+                    e.name == "xl/sharedStrings.xml" || e.name == "xl/styles.xml" ||
+                    (e.name.startsWith("xl/worksheets/") && e.name.endsWith(".xml"))
+                if (!wanted) continue
+                val data = readBounded(zip, MAX_ENTRY_BYTES)
+                total += data.size
+                if (total > MAX_TOTAL_BYTES) throw ImportException(TOO_BIG)
+                files[e.name] = data
             }
         }
-        val data = sheet ?: throw ImportException("Couldn't read that file")
-        val strings = shared?.let { sharedStrings(it) }.orEmpty()
-        val dateStyles = styles?.let { dateStyleIndexes(it) }.orEmpty()
-        return sheetRows(data, strings, dateStyles)
+        val sheetName = firstSheetPath(files) ?: throw ImportException("Couldn't read that file")
+        val data = files[sheetName] ?: throw ImportException("Couldn't read that file")
+        val strings = files["xl/sharedStrings.xml"]?.let { sharedStrings(it) }.orEmpty()
+        val dateStyles = files["xl/styles.xml"]?.let { dateStyleIndexes(it) }.orEmpty()
+        val date1904 = files["xl/workbook.xml"]?.let { isDate1904(it) } ?: false
+        return sheetRows(data, strings, dateStyles, date1904)
     }
+
+    /** The first sheet in workbook order, via its relationship; falls back to sheet1, then the first by name. */
+    private fun firstSheetPath(files: Map<String, ByteArray>): String? {
+        val fromWorkbook = runCatching {
+            val wb = files["xl/workbook.xml"] ?: return@runCatching null
+            val rels = files["xl/_rels/workbook.xml.rels"] ?: return@runCatching null
+            var rid: String? = null
+            val p = parser(wb)
+            while (rid == null && p.next() != XmlPullParser.END_DOCUMENT) {
+                if (p.eventType == XmlPullParser.START_TAG && p.name == "sheet") {
+                    for (i in 0 until p.attributeCount) {
+                        if (p.getAttributeName(i).substringAfterLast(':') == "id") rid = p.getAttributeValue(i)
+                    }
+                }
+            }
+            val r = parser(rels)
+            var target: String? = null
+            while (target == null && r.next() != XmlPullParser.END_DOCUMENT) {
+                if (r.eventType == XmlPullParser.START_TAG && r.name == "Relationship" &&
+                    r.getAttributeValue(null, "Id") == rid
+                ) target = r.getAttributeValue(null, "Target")
+            }
+            target?.let { if (it.startsWith("/")) it.removePrefix("/") else "xl/$it" }
+        }.getOrNull()
+        if (fromWorkbook != null && fromWorkbook in files) return fromWorkbook
+        if ("xl/worksheets/sheet1.xml" in files) return "xl/worksheets/sheet1.xml"
+        return files.keys.filter { it.startsWith("xl/worksheets/") }.minOrNull()
+    }
+
+    private fun isDate1904(bytes: ByteArray): Boolean = runCatching {
+        val p = parser(bytes)
+        while (p.next() != XmlPullParser.END_DOCUMENT) {
+            if (p.eventType == XmlPullParser.START_TAG && p.name == "workbookPr") {
+                val v = p.getAttributeValue(null, "date1904")
+                return@runCatching v == "1" || v.equals("true", ignoreCase = true)
+            }
+        }
+        false
+    }.getOrDefault(false)
 
     private fun parser(bytes: ByteArray): XmlPullParser =
         Xml.newPullParser().apply { setInput(ByteArrayInputStream(bytes), "UTF-8") }
@@ -159,7 +205,7 @@ internal object XlsxReader {
         return stripped.any { it.lowercaseChar() in "dmyhs" }
     }
 
-    private fun sheetRows(bytes: ByteArray, strings: List<String>, dateStyles: Set<Int>): List<List<String>> {
+    private fun sheetRows(bytes: ByteArray, strings: List<String>, dateStyles: Set<Int>, date1904: Boolean): List<List<String>> {
         val p = parser(bytes)
         val rows = mutableListOf<List<String>>()
         var row: MutableList<String>? = null
@@ -175,15 +221,16 @@ internal object XlsxReader {
                 "inlineStr", "str", "e" -> v
                 "b" -> if (v.trim() == "1") "TRUE" else "FALSE"
                 else -> v.trim().toDoubleOrNull()?.let { d ->
-                    if (style in dateStyles) CellNormaliser.fromExcelSerial(d)
+                    if (style in dateStyles) CellNormaliser.fromExcelSerial(d, date1904)
                     else if (d == Math.rint(d) && Math.abs(d) < 1e15) d.toLong().toString() else v.trim()
                 } ?: v
             }
             val r = row ?: return
+            if (col >= MAX_COLUMNS) return // also stops "XFD1" padding a row with 16,000 blanks
             while (r.size < col) r.add("")
             r.add(text)
         }
-        while (p.next() != XmlPullParser.END_DOCUMENT) {
+        while (rows.size < MAX_ROWS * 2 && p.next() != XmlPullParser.END_DOCUMENT) {
             when (p.eventType) {
                 XmlPullParser.START_TAG -> when (p.name) {
                     "row" -> row = mutableListOf()

@@ -3,6 +3,8 @@ package uk.wardy.shiftwake.importer
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import uk.wardy.shiftwake.core.roster.TextLine
 
 /** What a source found in a file. [notice] is a short message for the user, e.g. that pages were skipped. */
@@ -11,6 +13,28 @@ sealed interface Extracted {
 
     data class Lines(val lines: List<TextLine>, override val notice: String? = null) : Extracted
     data class Rows(val rows: List<List<String>>, override val notice: String? = null) : Extracted
+}
+
+const val MAX_FILE_BYTES = 15L * 1024 * 1024
+const val MAX_ENTRY_BYTES = 30L * 1024 * 1024
+const val MAX_TOTAL_BYTES = 60L * 1024 * 1024
+const val MAX_ROWS = 2_000
+const val MAX_COLUMNS = 64
+const val TOO_BIG = "That file is too big to import"
+
+/** Reads all of [input], throwing [ImportException] (TOO_BIG) as soon as it passes [limit] bytes. */
+fun readBounded(input: java.io.InputStream, limit: Long): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(8192)
+    var total = 0L
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) break
+        total += n
+        if (total > limit) throw ImportException(TOO_BIG)
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
 }
 
 /** Reads one kind of file. Throws [ImportException] with a plain-English message when it can't. */
@@ -22,14 +46,18 @@ class ImportException(message: String, cause: Throwable? = null) : Exception(mes
 
 /** Picks the [ImportSource] for a file from its MIME type, then its file name. */
 class ImportSources(private val context: Context) {
-    private val csvXlsx by lazy { CsvXlsxSource { context.contentResolver.openInputStream(it) } }
+    private val csvXlsx by lazy { CsvXlsxSource(::fileSize) { context.contentResolver.openInputStream(it) } }
     private val ocr by lazy { ImageOcrSource(context) }
-    private val pdf by lazy { PdfSource(context, ocr) }
+    private val pdf by lazy { PdfSource(context, ocr, ::fileSize) }
 
-    fun forUri(uri: Uri): ImportSource {
+    /** Frees the OCR model when the import screen's ViewModel goes; it is reloaded on next use. */
+    fun close() = ocr.close()
+
+    /** Does content-resolver queries, so call it off the main thread. */
+    suspend fun forUri(uri: Uri): ImportSource = withContext(Dispatchers.IO) {
         val mime = context.contentResolver.getType(uri).orEmpty()
         val name = displayName(uri).lowercase()
-        return when {
+        when {
             mime == "application/pdf" || name.endsWith(".pdf") -> pdf
             mime.startsWith("image/") || IMAGE_EXTENSIONS.any { name.endsWith(it) } -> ocr
             else -> csvXlsx // CSV or XLSX: the reader tells them apart by content.
@@ -42,6 +70,12 @@ class ImportSources(private val context: Context) {
         }
     }.getOrNull().orEmpty()
 
+    private fun fileSize(uri: Uri): Long? = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+            if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
+        }
+    }.getOrNull()
+
     private companion object {
         val IMAGE_EXTENSIONS = listOf(".png", ".jpg", ".jpeg", ".webp", ".heic")
     }
@@ -51,7 +85,10 @@ class ImportSources(private val context: Context) {
 val IMPORT_MIME_TYPES = arrayOf(
     "text/csv",
     "text/comma-separated-values",
+    "text/plain",
+    "application/vnd.ms-excel",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "application/pdf",
     "image/*",
+    "application/octet-stream",
 )

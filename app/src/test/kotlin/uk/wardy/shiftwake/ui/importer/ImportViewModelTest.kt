@@ -224,4 +224,28 @@ class ImportViewModelTest {
         load(Extracted.Rows(rows), until = { it is ImportUi.Mapping })
         assertEquals(ColumnDraft(0, 1, 2, null), (vm.state.value as ImportUi.Mapping).draft)
     }
+
+    @Test
+    fun confirmMappingFailureShowsError() {
+        val failingStore = object : uk.wardy.shiftwake.importer.ColumnMapStore {
+            override suspend fun get(headerKey: String): ColumnDraft? = null
+            override suspend fun put(headerKey: String, draft: ColumnDraft) = error("disk full")
+        }
+        vm = ImportViewModel(repo, { fake }, failingStore, clock, zone)
+        val rows = listOf(listOf("When", "From", "Foo"), listOf("21/12/2026", "05:00", "13:00"))
+        load(Extracted.Rows(rows), until = { it is ImportUi.Mapping })
+        vm.setColumn(ColumnRole.END, 2)
+        vm.confirmMapping()
+        vm.confirmMapping() // a double tap must not crash or leave a stale job
+        runBlocking { withTimeout(10_000) { vm.state.first { it is ImportUi.Failed } } }
+        assertEquals(ImportUi.Failed(CANT_READ), vm.state.value)
+    }
+
+    @Test
+    fun editedRowKeepsItsIncludeSwitch() {
+        load(lines("21/12/2026 06:30-14:30"))
+        vm.toggle(0)
+        vm.edit(0, vm.rows.value[0].candidate.copy(shiftTypeId = early, start = null, end = null))
+        assertFalse(vm.rows.value[0].include)
+    }
 }

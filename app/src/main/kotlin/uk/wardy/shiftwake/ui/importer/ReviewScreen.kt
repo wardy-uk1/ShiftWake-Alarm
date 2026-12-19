@@ -27,16 +27,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import uk.wardy.shiftwake.core.model.OverrideKind
 import uk.wardy.shiftwake.core.model.ShiftType
 import uk.wardy.shiftwake.core.roster.Candidate
@@ -46,6 +45,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 const val SAVE_IMPORT_TAG = "saveImport"
+/** The "check" tag is amber in every theme. */
+private val AMBER = Color(0xFFFFB300)
 private val DATE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
 private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)
 
@@ -57,8 +58,8 @@ fun ReviewScreen(vm: ImportViewModel, onBack: () -> Unit) {
     val types by vm.types.collectAsState()
     val notice by vm.notice.collectAsState()
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
-    var error by rememberSaveable { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    val error by vm.saveError.collectAsState()
+    val saving by vm.saving.collectAsState()
     val count = rows.count { it.include }
 
     ScreenScaffold(title = "Check these shifts", onBack = onBack, scroll = false) {
@@ -71,16 +72,8 @@ fun ReviewScreen(vm: ImportViewModel, onBack: () -> Unit) {
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button(
-            onClick = {
-                scope.launch {
-                    try {
-                        vm.save()
-                    } catch (e: IllegalArgumentException) {
-                        error = "Couldn't save those shifts"
-                    }
-                }
-            },
-            enabled = count > 0,
+            onClick = vm::saveAsync,
+            enabled = count > 0 && !saving,
             modifier = Modifier.fillMaxWidth().testTag(SAVE_IMPORT_TAG),
         ) { Text(if (count == 1) "Save 1 day" else "Save $count days") }
     }
@@ -123,10 +116,10 @@ private fun ReviewItem(row: ReviewRow, types: List<ShiftType>, onToggle: () -> U
             Text(c.date.format(DATE), style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Tag(describe(c, types), MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
-                if (c.confidence == Confidence.LOW) Tag("check", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
-                if (row.conflict) Tag("You changed this day", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-                if (row.alreadySaved) Tag("Already saved", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
-                if (row.duplicate) Tag("Duplicate date — check", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
+                if (c.confidence == Confidence.LOW) Tag("check", AMBER, Color.Black)
+                if (row.conflict) Tag("You changed this day", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+                if (row.alreadySaved) Tag("Already saved", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+                if (row.duplicate) Tag("Duplicate date — check", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
             }
         }
         Switch(
@@ -138,7 +131,7 @@ private fun ReviewItem(row: ReviewRow, types: List<ShiftType>, onToggle: () -> U
 }
 
 @Composable
-private fun Tag(text: String, container: androidx.compose.ui.graphics.Color, content: androidx.compose.ui.graphics.Color) {
+private fun Tag(text: String, container: Color, content: Color) {
     Surface(color = container, contentColor = content, shape = RoundedCornerShape(8.dp)) {
         Text(text, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
     }

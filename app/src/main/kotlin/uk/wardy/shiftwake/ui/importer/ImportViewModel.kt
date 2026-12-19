@@ -30,6 +30,7 @@ import uk.wardy.shiftwake.importer.ColumnMapStore
 import uk.wardy.shiftwake.importer.Extracted
 import uk.wardy.shiftwake.importer.ImportException
 import uk.wardy.shiftwake.importer.ImportSource
+import uk.wardy.shiftwake.importer.TOO_BIG
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
@@ -71,10 +72,11 @@ private const val PREVIEW_ROWS = 5
 
 class ImportViewModel(
     private val repo: RotaRepository,
-    private val sourceFor: (Uri) -> ImportSource,
+    private val sourceFor: suspend (Uri) -> ImportSource,
     private val columnMaps: ColumnMapStore,
     private val clock: Clock,
     private val zone: ZoneId,
+    private val release: () -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow<ImportUi>(ImportUi.Idle)
     val state: StateFlow<ImportUi> = _state.asStateFlow()
@@ -96,24 +98,33 @@ class ImportViewModel(
     private var existing: Map<LocalDate, List<DayOverride>> = emptyMap()
 
     fun load(uri: Uri) {
-        job?.cancel()
         _state.value = ImportUi.Loading
+        guarded {
+            val extracted = sourceFor(uri).extract(uri)
+            _notice.value = extracted.notice
+            parser = RosterParser(repo.observeShiftTypes().first(), LocalDate.now(clock.withZone(zone)))
+            when (extracted) {
+                is Extracted.Lines -> {
+                    val found = parser!!.parseLines(extracted.lines)
+                    if (found.isEmpty()) _state.value = ImportUi.Failed(NO_SHIFTS_IMAGE) else showReview(found)
+                }
+                is Extracted.Rows -> startMapping(extracted.rows)
+            }
+        }
+    }
+
+    /** Runs [block] as the one current job (cancelling the previous), turning any failure into a plain message. */
+    private fun guarded(block: suspend () -> Unit) {
+        job?.cancel()
         job = viewModelScope.launch {
             try {
-                val extracted = sourceFor(uri).extract(uri)
-                _notice.value = extracted.notice
-                parser = RosterParser(repo.observeShiftTypes().first(), LocalDate.now(clock.withZone(zone)))
-                when (extracted) {
-                    is Extracted.Lines -> {
-                        val found = parser!!.parseLines(extracted.lines)
-                        if (found.isEmpty()) _state.value = ImportUi.Failed(NO_SHIFTS_IMAGE) else showReview(found)
-                    }
-                    is Extracted.Rows -> startMapping(extracted.rows)
-                }
+                block()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ImportException) {
                 _state.value = ImportUi.Failed(e.message ?: CANT_READ)
+            } catch (e: OutOfMemoryError) {
+                _state.value = ImportUi.Failed(TOO_BIG)
             } catch (e: Exception) {
                 _state.value = ImportUi.Failed(CANT_READ)
             }
@@ -150,7 +161,7 @@ class ImportViewModel(
         val s = _state.value as? ImportUi.Mapping ?: return
         val d = s.draft
         if (!d.valid) return
-        job = viewModelScope.launch {
+        guarded {
             val found = parser!!.parseRows(allRows, ColumnMap(d.date!!, d.start, d.end, d.label))
             if (found.isEmpty()) {
                 _state.value = s.copy(error = NO_SHIFTS_COLUMNS)
@@ -191,21 +202,48 @@ class ImportViewModel(
         _rows.value = _rows.value.mapIndexed { i, r -> if (i == index) r.copy(include = !r.include) else r }
     }
 
-    /** Replaces one candidate (the user checked it, so it is no longer a low-confidence guess). */
+    /** Replaces one candidate (the user checked it, so it is no longer a low-confidence guess); the include switch stays as it was. */
     fun edit(index: Int, candidate: Candidate) {
         val current = _rows.value
         if (index !in current.indices) return
         val candidates = current.mapIndexed { i, r -> if (i == index) candidate.copy(confidence = Confidence.HIGH) else r.candidate }
-        val includes = current.map<ReviewRow, Boolean?> { it.include }.toMutableList().also { it[index] = null }
-        _rows.value = annotate(candidates, includes)
+        _rows.value = annotate(candidates, current.map { it.include })
     }
 
-    /** Saves the included rows as IMPORT overrides in one go and returns how many days were saved. */
+    private val _saving = MutableStateFlow(false)
+
+    /** True while a save runs; the Save button is disabled so a double tap can't save twice. */
+    val saving: StateFlow<Boolean> = _saving.asStateFlow()
+
+    private val _saveError = MutableStateFlow<String?>(null)
+    val saveError: StateFlow<String?> = _saveError.asStateFlow()
+
+    /** Saves in the ViewModel's scope, so rotating the screen can't cancel it half way. */
+    fun saveAsync() {
+        viewModelScope.launch {
+            try {
+                save()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _saveError.value = "Couldn't save those shifts"
+            }
+        }
+    }
+
+    /** Saves the included rows as IMPORT overrides in one go and returns how many days were saved (0 if one is already running). */
     suspend fun save(): Int {
-        val items = _rows.value.filter { it.include }.map { toOverride(it.candidate) }
-        repo.saveImport(items)
-        _state.value = ImportUi.Saved(items.size)
-        return items.size
+        if (_saving.value) return 0
+        _saving.value = true
+        _saveError.value = null
+        try {
+            val items = _rows.value.filter { it.include }.map { toOverride(it.candidate) }
+            repo.saveImport(items)
+            _state.value = ImportUi.Saved(items.size)
+            return items.size
+        } finally {
+            _saving.value = false
+        }
     }
 
     private fun toOverride(c: Candidate) = DayOverride(
@@ -221,9 +259,14 @@ class ImportViewModel(
     /** Back to the start (also used to cancel a load). */
     fun reset() {
         job?.cancel()
+        _saveError.value = null
         _rows.value = emptyList()
         _notice.value = null
         _state.value = ImportUi.Idle
+    }
+
+    override fun onCleared() {
+        release()
     }
 
     companion object {
@@ -231,7 +274,7 @@ class ImportViewModel(
 
         fun factory(graph: AppGraph): ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                ImportViewModel(graph.repository, graph.importSources::forUri, graph.columnMaps, graph.clock, graph.zone)
+                ImportViewModel(graph.repository, graph.importSources::forUri, graph.columnMaps, graph.clock, graph.zone, graph.importSources::close)
             }
         }
     }

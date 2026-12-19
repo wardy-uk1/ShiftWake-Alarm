@@ -14,6 +14,7 @@ object CellNormaliser {
     private val ISO_DATE = Regex("^(\\d{4})-(\\d{2})-(\\d{2})(?:[T ].*)?$")
     private val TIME = Regex("^(\\d{1,2}):(\\d{2})(?::\\d{2}(?:\\.\\d+)?)?\\s*([AaPp][Mm])?$")
     private val EXCEL_EPOCH: LocalDate = LocalDate.of(1899, 12, 30)
+    private val EXCEL_EPOCH_1904: LocalDate = LocalDate.of(1904, 1, 1)
 
     fun normalise(raw: String): String {
         val text = raw.trim()
@@ -36,10 +37,10 @@ object CellNormaliser {
     }
 
     /** An Excel serial number: 1 or more is a date (any time part is dropped) (dd/MM/yyyy); a value below 1 is a time (HH:mm). */
-    fun fromExcelSerial(value: Double): String {
+    fun fromExcelSerial(value: Double, date1904: Boolean = false): String {
         val days = floor(value).toLong()
         if (days >= 1) {
-            val date = EXCEL_EPOCH.plus(days, ChronoUnit.DAYS)
+            val date = (if (date1904) EXCEL_EPOCH_1904 else EXCEL_EPOCH).plus(days, ChronoUnit.DAYS)
             return "%02d/%02d/%04d".format(date.dayOfMonth, date.monthValue, date.year)
         }
         val minutes = (value * 1440).roundToLong().coerceIn(0, 1440)
