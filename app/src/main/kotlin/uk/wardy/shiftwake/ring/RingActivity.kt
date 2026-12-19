@@ -6,10 +6,12 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import uk.wardy.shiftwake.ShiftWakeApp
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import uk.wardy.shiftwake.ShiftWakeApp
 
 /** Full-screen alarm screen; shows over the lock screen and works before first unlock (no database). */
 class RingActivity : ComponentActivity() {
@@ -35,18 +37,28 @@ class RingActivity : ComponentActivity() {
             val ui by RingService.state.collectAsState()
             val current = ui
             // Nothing ringing (service already stopped): leave.
-            LaunchedEffect(current == null) { if (current == null) finish() }
+            LaunchedEffect(current == null) { if (current == null && !acting) finish() }
             if (current != null) {
                 RingScreen(
                     current,
-                    onDismiss = { send(RingService.ACTION_DISMISS, current) },
-                    onSnooze = { send(RingService.ACTION_SNOOZE, current) },
+                    onDismiss = { onUserAction(RingService.ACTION_DISMISS, current) },
+                    onSnooze = { onUserAction(RingService.ACTION_SNOOZE, current) },
                 )
             }
         }
     }
 
-    private fun send(action: String, ui: RingUi) {
+    /** True from the user's Dismiss/Snooze tap until the backup sync has run; the activity stays up for it. */
+    private var acting = false
+
+    /** Forwards the tap to the service, then (still in the foreground) dismisses this alarm's backup and sets the next. */
+    internal fun onUserAction(action: String, ui: RingUi) {
+        acting = true
+        val before = RingService.actionDone.value
         startService(RingService.actionIntent(this, action, ui.shiftDate.toEpochDay(), ui.start.toSecondOfDay(), ui.snoozeCount))
+        lifecycleScope.launch {
+            syncBackupAfterRingAction((application as ShiftWakeApp).graph, before)
+            finish()
+        }
     }
 }

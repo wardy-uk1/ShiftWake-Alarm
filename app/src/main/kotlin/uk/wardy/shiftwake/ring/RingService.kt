@@ -157,6 +157,8 @@ class RingService : Service() {
         ui.value = null
         scope.launch {
             if (!snooze || !controller.snooze(cfg, count, date, start)) controller.dismiss(date, start)
+            graph.requestReschedule().join() // the controller's own reschedule is fire-and-forget; wait for the plan to settle
+            actionDone.value += 1
             // Only stop if no newer alarm took over the service meanwhile.
             if (gen == generation && !ringing) {
                 ServiceCompat.stopForeground(this@RingService, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -289,6 +291,7 @@ class RingService : Service() {
         )
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val open = PendingIntent.getActivity(this, 0, Intent(this, RingActivity::class.java), flags)
+        val tap = PendingIntent.getActivity(this, 3, Intent(this, NotificationActionActivity::class.java), flags)
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(config.label)
@@ -297,7 +300,7 @@ class RingService : Service() {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setContentIntent(open)
+            .setContentIntent(tap)
             .setFullScreenIntent(open, true)
         if (snoozeCount < config.maxSnoozes) {
             builder.addAction(0, "Snooze", actionIntent(ACTION_SNOOZE, 1, flags))
@@ -306,9 +309,11 @@ class RingService : Service() {
         return builder.build()
     }
 
-    private fun actionIntent(action: String, code: Int, flags: Int) = PendingIntent.getService(
+    /** Snooze/Dismiss go through [NotificationActionActivity] so the Clock backup can be dismissed too. */
+    private fun actionIntent(action: String, code: Int, flags: Int) = PendingIntent.getActivity(
         this, code,
-        actionIntent(this, action, shiftDate.toEpochDay(), shiftStart.toSecondOfDay(), snoozeCount),
+        Intent(this, NotificationActionActivity::class.java).setAction(action)
+            .putExtras(actionIntent(this, action, shiftDate.toEpochDay(), shiftStart.toSecondOfDay(), snoozeCount)),
         flags,
     )
 
@@ -342,6 +347,9 @@ class RingService : Service() {
             .build()
 
         private val ui = MutableStateFlow<RingUi?>(null)
+
+        /** Bumped each time a Dismiss/Snooze has been fully applied and the alarm re-planned. */
+        internal val actionDone = MutableStateFlow(0)
 
         /** The alarm currently ringing, or null. */
         val state: StateFlow<RingUi?> get() = ui

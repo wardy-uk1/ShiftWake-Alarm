@@ -1,7 +1,9 @@
 package uk.wardy.shiftwake
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +42,8 @@ class AppGraph(
     private val context: Context,
     val clock: Clock = Clock.systemUTC(),
     val zone: ZoneId = ZoneId.of("Europe/London"),
+    /** Overridable for tests; defaults to the real full-screen-intent permission. */
+    private val fullScreenAllowedOverride: (() -> Boolean)? = null,
 ) {
     val db: ShiftWakeDb by lazy { ShiftWakeDb.create(context) }
     val repository: RotaRepository by lazy { RotaRepository(db) }
@@ -79,11 +83,17 @@ class AppGraph(
     val clockBackupStore: ClockBackupStore by lazy { ClockBackupStore(context) }
     /** The built-in Clock app backup alarm (rings 2 minutes after ShiftWake, only if ShiftWake couldn't). */
     val clockBackup: ClockBackupExecutor by lazy {
-        ClockBackupExecutor(context, clockBackupStore, notifier, { scheduler.registered.value }, clock, zone)
+        ClockBackupExecutor(
+            context, clockBackupStore, notifier, { scheduler.registered.value }, clock, zone,
+            fullScreenAllowed = fullScreenAllowedOverride ?: ::fullScreenIntentAllowed,
+        )
     }
     val scheduler: AlarmScheduler by lazy {
         AlarmScheduler(context, repository, snoozes, clock, zone, notifier, widget = widgetUpdater, skipHolidays = ::skipHolidays)
     }
+
+    private fun fullScreenIntentAllowed(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+        context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 

@@ -50,6 +50,15 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
 
+        <activity
+            android:name=".ring.NotificationActionActivity"
+            android:theme="@style/Theme.ShiftWake.Transparent"
+            android:directBootAware="true"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:showWhenLocked="true" />
+
         <service
             android:name=".ring.RingService"
             android:directBootAware="true"

@@ -18,11 +18,6 @@ class ClockBackupStore(context: Context) {
         get() = prefs.getBoolean(KEY_UNSUPPORTED, false)
         set(value) = prefs.edit().putBoolean(KEY_UNSUPPORTED, value).apply()
 
-    /** A background reschedule wanted a change it could not make (activities cannot start from the background). */
-    var pendingSync: Boolean
-        get() = prefs.getBoolean(KEY_PENDING, false)
-        set(value) = prefs.edit().putBoolean(KEY_PENDING, value).apply()
-
     var record: BackupRecord?
         get() = if (!prefs.contains(KEY_INSTANT)) null else BackupRecord(
             label = prefs.getString(KEY_LABEL, "") ?: "",
@@ -45,7 +40,6 @@ class ClockBackupStore(context: Context) {
         const val PREFS = "clock_backup"
         const val KEY_ENABLED = "enabled"
         const val KEY_UNSUPPORTED = "unsupported"
-        const val KEY_PENDING = "pendingSync"
         const val KEY_LABEL = "label"
         const val KEY_HOUR = "hour"
         const val KEY_MINUTE = "minute"

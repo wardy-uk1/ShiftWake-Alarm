@@ -11,13 +11,12 @@ import android.util.Log
 import uk.wardy.shiftwake.alarm.CachedAlarm
 import uk.wardy.shiftwake.alarm.NextAlarmNotifier
 import java.time.Clock
-import java.time.Duration
 import java.time.ZoneId
 
 /**
  * Applies [ClockBackup] plans. Setting and dismissing Clock alarms are activity intents, which Android blocks
  * from the background, so only the foreground paths ([syncForeground], [dismissForRing], [setEnabled]) start them;
- * [syncBackground] just records that a sync is pending and nudges the user when the alarm is close.
+ * [syncBackground] just nudges the user with a notification when a change is needed.
  */
 class ClockBackupExecutor(
     private val context: Context,
@@ -26,6 +25,8 @@ class ClockBackupExecutor(
     private val registered: () -> CachedAlarm?,
     private val clock: Clock,
     private val zone: ZoneId,
+    /** False when the full-screen-intent permission is denied (a ring may then show only as a heads-up). */
+    private val fullScreenAllowed: () -> Boolean = { true },
 ) {
     private val lock = Any()
 
@@ -35,53 +36,58 @@ class ClockBackupExecutor(
     fun enabled(): Boolean = store.enabled
     fun unsupported(): Boolean = store.unsupported
 
-    /** Foreground (MainActivity resumed): make the Clock app match the registered alarm. */
-    fun syncForeground() = synchronized(lock) {
-        val ops = plan()
-        run(ops)
-        store.pendingSync = false
-        notifier.clearBackupPrompt()
+    /** Foreground: make the Clock app match the registered alarm. */
+    fun syncForeground() {
+        synchronized(lock) {
+            run(plan(), latchUnsupported = true)
+            notifier.clearBackupPrompt()
+        }
     }
 
-    /** From a receiver: never starts an activity. Records the pending sync and prompts if the alarm is under 6 h away. */
+    /** From a receiver: never starts an activity. Prompts the user whenever the plan has something to do. */
     fun syncBackground() {
-        synchronized(lock) { syncBackgroundLocked() }
+        synchronized(lock) {
+            armCheck()
+            if (uiVisible) return
+            val ops = plan()
+            val hasSet = ops.any { it is BackupOp.Set }
+            val hasDismiss = ops.any { it is BackupOp.Dismiss }
+            if (hasSet || hasDismiss) notifier.showBackupPrompt(update = !hasSet) else notifier.clearBackupPrompt()
+        }
     }
 
-    private fun syncBackgroundLocked() {
-        armCheck()
-        if (uiVisible) return
-        val ops = plan()
-        store.pendingSync = ops.isNotEmpty()
-        val soon = clock.instant().plus(PROMPT_WITHIN)
-        val urgent = ops.filterIsInstance<BackupOp.Set>().any { it.instant.minus(ClockBackup.DELAY).isBefore(soon) }
-        if (urgent) notifier.showBackupPrompt() else notifier.clearBackupPrompt()
-    }
-
-    /** ShiftWake is ringing (RingActivity is in front): its backup is no longer needed. */
+    /**
+     * ShiftWake is ringing or the user acted on it: its backup is no longer needed. The record is cleared only
+     * if the Clock app accepted the dismiss; a failure here never marks the Clock app unsupported.
+     */
     fun dismissForRing() {
         synchronized(lock) {
             val record = store.record ?: return
-            if (!store.unsupported) run(listOf(BackupOp.Dismiss(record.label)))
-            store.record = null
+            if (store.unsupported || run(listOf(BackupOp.Dismiss(record.label)), latchUnsupported = false)) {
+                store.record = null
+            }
         }
     }
 
     /** The settings switch changed (from the UI). Turning it off dismisses any pending backup. */
-    fun setEnabled(value: Boolean) = synchronized(lock) {
-        store.enabled = value
-        store.unsupported = false
-        syncForeground()
+    fun setEnabled(value: Boolean) {
+        synchronized(lock) {
+            store.enabled = value
+            store.unsupported = false
+            syncForeground()
+            armCheck()
+        }
     }
 
     private fun plan(): List<BackupOp> {
         val now = clock.instant()
         store.record?.let { if (!it.instant.isAfter(now)) store.record = null } // already rang or passed
         if (store.unsupported) return emptyList()
-        return ClockBackup.plan(registered(), now, zone, store.record, store.enabled)
+        return ClockBackup.plan(registered(), now, zone, store.record, store.enabled, fullScreenAllowed())
     }
 
-    private fun run(ops: List<BackupOp>) {
+    /** Starts the intents in order; returns false (and stops) if the Clock app can't take one. */
+    private fun run(ops: List<BackupOp>, latchUnsupported: Boolean): Boolean {
         for (op in ops) {
             val intent = when (op) {
                 is BackupOp.Set -> Intent(AlarmClock.ACTION_SET_ALARM)
@@ -98,18 +104,19 @@ class ClockBackupExecutor(
                 context.startActivity(intent)
             } catch (e: ActivityNotFoundException) {
                 Log.w(TAG, "No Clock app handles ${intent.action}", e)
-                store.unsupported = true
-                return
+                if (latchUnsupported && op is BackupOp.Set) store.unsupported = true
+                return false
             } catch (e: SecurityException) {
                 Log.w(TAG, "Clock app refused ${intent.action}", e)
-                store.unsupported = true
-                return
+                if (latchUnsupported && op is BackupOp.Set) store.unsupported = true
+                return false
             }
             store.record = when (op) {
                 is BackupOp.Set -> BackupRecord(op.label, op.hour, op.minute, op.instant)
                 is BackupOp.Dismiss -> null
             }
         }
+        return true
     }
 
     /** Inexact alarm 23 h before the next alarm, so a far-off alarm gets its backup once it is inside 24 h. */
@@ -127,6 +134,5 @@ class ClockBackupExecutor(
     private companion object {
         const val TAG = "ClockBackup"
         const val REQUEST_CODE = 3
-        val PROMPT_WITHIN: Duration = Duration.ofHours(6)
     }
 }

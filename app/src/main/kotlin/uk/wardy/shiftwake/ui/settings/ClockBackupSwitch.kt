@@ -31,7 +31,8 @@ fun ClockBackupSwitch(checked: Boolean, unsupported: Boolean, onChange: (Boolean
                 Text("Backup alarm in Clock app", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Rings 2 minutes after ShiftWake only if ShiftWake couldn't (e.g. phone was off). " +
-                        "Whether it rings while the phone is off depends on your phone's Clock app.",
+                        "Whether it rings while the phone is off depends on your phone's Clock app. " +
+                        "If you ignore the alarm while using your phone, the backup may also ring.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

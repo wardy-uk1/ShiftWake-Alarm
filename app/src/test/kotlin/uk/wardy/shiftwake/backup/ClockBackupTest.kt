@@ -112,4 +112,40 @@ class ClockBackupTest {
         assertNull(ClockBackup.checkAt(alarm("2026-12-19T04:30:00Z"), now, true))
         assertNull(ClockBackup.checkAt(far, now, false))
     }
+
+    @Test
+    fun noBackupWithoutFullScreen() {
+        assertTrue(ClockBackup.plan(alarm("2026-12-19T04:30:00Z"), now, zone, null, true, fullScreenAllowed = false).isEmpty())
+        val pending = record("ShiftWake: Early", 4, 32, "2026-12-19T04:32:00Z")
+        assertEquals(
+            listOf(BackupOp.Dismiss("ShiftWake: Early")),
+            ClockBackup.plan(alarm("2026-12-19T04:30:00Z"), now, zone, pending, true, fullScreenAllowed = false),
+        )
+    }
+
+    @Test
+    fun springForwardNightNoEarlyBackup() {
+        // Sat 28 Mar 2026 04:00 GMT. Sun 29 Mar 04:30 BST is 23 h 30 min away, but the Clock app would ring
+        // at the next 04:32 on the wall, which is Saturday's, 23 h early.
+        val satNow = Instant.parse("2026-03-28T04:00:00Z")
+        val sun = alarm("2026-03-29T03:30:00Z")
+        assertTrue(ClockBackup.plan(sun, satNow, zone, null, true).isEmpty())
+        // After Saturday's 04:32 has passed, the next 04:32 is Sunday's.
+        val later = Instant.parse("2026-03-28T05:00:00Z")
+        assertEquals(
+            listOf(BackupOp.Set("ShiftWake: Early", 4, 32, Instant.parse("2026-03-29T03:32:00Z"))),
+            ClockBackup.plan(sun, later, zone, null, true),
+        )
+    }
+
+    @Test
+    fun fallBackNight() {
+        // Sat 24 Oct 2026 07:00 BST; Sun 25 Oct 04:30 GMT (the day is 25 h long). Next wall 04:32 is Sunday's.
+        val satNow = Instant.parse("2026-10-24T06:00:00Z")
+        val sun = alarm("2026-10-25T04:30:00Z")
+        assertEquals(
+            listOf(BackupOp.Set("ShiftWake: Early", 4, 32, Instant.parse("2026-10-25T04:32:00Z"))),
+            ClockBackup.plan(sun, satNow, zone, null, true),
+        )
+    }
 }

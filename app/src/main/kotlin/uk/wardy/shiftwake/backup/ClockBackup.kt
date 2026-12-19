@@ -26,8 +26,11 @@ object ClockBackup {
     val CHECK_LEAD: Duration = Duration.ofHours(23)
 
     /** The backup that should exist now, or null if none (disabled, snooze, catch-up, no alarm, or too far away). */
-    fun desired(registered: CachedAlarm?, now: Instant, zone: ZoneId, enabled: Boolean): BackupRecord? {
-        if (!enabled || registered == null) return null
+    fun desired(
+        registered: CachedAlarm?, now: Instant, zone: ZoneId, enabled: Boolean, fullScreenAllowed: Boolean = true,
+    ): BackupRecord? {
+        // Without full-screen intents a ring can show as a heads-up only, so ShiftWake could not dismiss the backup.
+        if (!enabled || !fullScreenAllowed || registered == null) return null
         val regular = registered.snoozeCount == 0 &&
             registered.triggerAt == registered.originalTriggerAt &&
             registered.triggerAt.isAfter(now)
@@ -35,12 +38,20 @@ object ClockBackup {
         val target = registered.triggerAt.plus(DELAY)
         if (!Duration.between(now, target).minus(HORIZON).isNegative) return null
         val local = target.atZone(zone)
+        // The Clock app rings at the next wall-clock h:m, which on a DST-change night is not 24 h of elapsed time.
+        val nowLocal = now.atZone(zone).toLocalDateTime()
+        var next = nowLocal.toLocalDate().atTime(local.hour, local.minute)
+        if (!next.isAfter(nowLocal)) next = next.plusDays(1)
+        if (next != local.toLocalDateTime()) return null
         return BackupRecord(LABEL_PREFIX + registered.label, local.hour, local.minute, target)
     }
 
     /** Operations to bring the Clock app in line with the registered alarm; [record] is what is currently set. */
-    fun plan(registered: CachedAlarm?, now: Instant, zone: ZoneId, record: BackupRecord?, enabled: Boolean): List<BackupOp> {
-        val want = desired(registered, now, zone, enabled)
+    fun plan(
+        registered: CachedAlarm?, now: Instant, zone: ZoneId, record: BackupRecord?, enabled: Boolean,
+        fullScreenAllowed: Boolean = true,
+    ): List<BackupOp> {
+        val want = desired(registered, now, zone, enabled, fullScreenAllowed)
         if (want == null) return listOfNotNull(record?.let { BackupOp.Dismiss(it.label) })
         if (record != null && record.instant == want.instant && record.label == want.label) return emptyList()
         return listOfNotNull(record?.let { BackupOp.Dismiss(it.label) }) +
