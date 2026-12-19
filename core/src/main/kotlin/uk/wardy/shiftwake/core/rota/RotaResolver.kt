@@ -22,6 +22,7 @@ class RotaResolver(
     private val overrides: Map<LocalDate, List<DayOverride>>,
     private val skips: Set<LocalDate>,
     private val holidays: List<Holiday> = emptyList(),
+    private val notes: Map<LocalDate, String> = emptyMap(),
 ) {
     fun resolveDay(date: LocalDate): ResolvedDay {
         val dayOverrides = overrides[date].orEmpty()
@@ -49,6 +50,7 @@ class RotaResolver(
             alarmSkipped = date in skips,
             restType = restType,
             holiday = holidays.firstOrNull { date in it },
+            note = notes[date],
         )
     }
 

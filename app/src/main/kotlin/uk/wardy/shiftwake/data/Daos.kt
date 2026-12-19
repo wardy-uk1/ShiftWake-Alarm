@@ -84,3 +84,15 @@ interface HolidayDao {
     @Query("DELETE FROM holidays WHERE id = :id")
     suspend fun delete(id: Long)
 }
+
+@Dao
+interface DayNoteDao {
+    @Query("SELECT * FROM day_notes ORDER BY date")
+    fun observeAll(): Flow<List<DayNoteEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(n: DayNoteEntity)
+
+    @Query("DELETE FROM day_notes WHERE date = :date")
+    suspend fun delete(date: LocalDate)
+}

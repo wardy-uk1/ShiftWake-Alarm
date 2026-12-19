@@ -13,9 +13,13 @@ import uk.wardy.shiftwake.core.model.Holiday
 import uk.wardy.shiftwake.core.model.OverrideKind
 import uk.wardy.shiftwake.core.model.ShiftType
 import uk.wardy.shiftwake.core.rota.RotaResolver
+import java.time.Clock
 import java.time.LocalDate
 
-class RotaRepository(private val db: ShiftWakeDb) {
+/** Longest note the user can save, in characters (after trimming). */
+const val MAX_NOTE_LENGTH = 500
+
+class RotaRepository(private val db: ShiftWakeDb, private val clock: Clock = Clock.systemUTC()) {
     private val _changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** Emits after every successful write; the scheduler listens to it. */
@@ -27,7 +31,14 @@ class RotaRepository(private val db: ShiftWakeDb) {
         db.overrides().observeAll(),
         db.skips().observeAll(),
         db.holidays().observeAll(),
-    ) { types, cycle, overrides, skips, holidays -> buildResolver(types, cycle, overrides, skips, holidays) }
+        db.notes().observeAll(),
+    ) { v ->
+        @Suppress("UNCHECKED_CAST")
+        buildResolver(
+            v[0] as List<ShiftTypeEntity>, v[1] as CycleEntity?, v[2] as List<OverrideEntity>,
+            v[3] as List<SkipEntity>, v[4] as List<HolidayEntity>, v[5] as List<DayNoteEntity>,
+        )
+    }
 
     fun observeShiftTypes(): Flow<List<ShiftType>> =
         db.shiftTypes().observeAll().map { list -> list.map { it.toModel() } }
@@ -46,12 +57,14 @@ class RotaRepository(private val db: ShiftWakeDb) {
         overrides: List<OverrideEntity>,
         skips: List<SkipEntity>,
         holidays: List<HolidayEntity>,
+        notes: List<DayNoteEntity>,
     ) = RotaResolver(
         types = types.associate { it.id to it.toModel() },
         cycle = cycle?.toModel(),
         overrides = overrides.map { it.toModel() }.groupBy { it.date },
         skips = skips.map { it.date }.toSet(),
         holidays = holidays.map { it.toModel() },
+        notes = notes.associate { it.date to it.text },
     )
 
     suspend fun upsertShiftType(t: ShiftType): Long {
@@ -108,6 +121,24 @@ class RotaRepository(private val db: ShiftWakeDb) {
         db.holidays().delete(id)
         _changes.tryEmit(Unit)
     }
+
+    fun observeNotes(): Flow<Map<LocalDate, String>> =
+        db.notes().observeAll().map { list -> list.associate { it.date to it.text } }
+
+    /**
+     * Saves the trimmed [text] as the date's note; blank text deletes it. Throws [IllegalArgumentException],
+     * saving nothing, if the trimmed text is over [MAX_NOTE_LENGTH] characters.
+     * Notes don't affect alarms, so this deliberately does not emit [changes].
+     */
+    suspend fun setNote(date: LocalDate, text: String) {
+        val trimmed = text.trim()
+        require(trimmed.length <= MAX_NOTE_LENGTH) { "A note can be up to $MAX_NOTE_LENGTH characters" }
+        if (trimmed.isEmpty()) db.notes().delete(date)
+        else db.notes().upsert(DayNoteEntity(date, trimmed, clock.millis()))
+    }
+
+    /** Removes the date's note, if any. Does not emit [changes]. */
+    suspend fun deleteNote(date: LocalDate) = db.notes().delete(date)
 
     suspend fun overridesIn(range: ClosedRange<LocalDate>): List<DayOverride> =
         db.overrides().between(range.start, range.endInclusive).map { it.toModel() }

@@ -80,6 +80,7 @@ private fun RowScope.DayCellView(cell: DayCell, isSelected: Boolean, onDay: (jav
         if (cell.codes.isNotEmpty()) append(", ").append(cell.codes.joinToString(" "))
         if (cell.hasOverride) append(", changed")
         if (cell.holiday) append(", holiday").also { cell.holidayName?.let { n -> append(' ').append(n) } }
+        if (cell.hasNote) append(", has note")
         if (cell.skipped) append(", alarm skipped")
         if (cell.isToday) append(", today")
     }
@@ -109,6 +110,7 @@ private fun RowScope.DayCellView(cell: DayCell, isSelected: Boolean, onDay: (jav
             )
             if (cell.hasOverride) Box(Modifier.size(6.dp).background(scheme.primary, CircleShape))
             if (cell.holiday) Text("H", style = MaterialTheme.typography.labelSmall, color = scheme.onTertiaryContainer)
+            if (cell.hasNote) Text("✎", fontSize = 10.sp, color = scheme.secondary)
             if (cell.skipped) Text("🔔", fontSize = 10.sp, textDecoration = TextDecoration.LineThrough)
         }
         cell.codes.forEachIndexed { i, code ->

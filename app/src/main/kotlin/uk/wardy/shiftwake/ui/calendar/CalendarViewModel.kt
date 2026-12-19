@@ -47,6 +47,7 @@ data class DayCell(
     val inMonth: Boolean,
     val holiday: Boolean = false,
     val holidayName: String? = null,
+    val hasNote: Boolean = false,
 )
 
 /** The visible month as whole Monday-to-Sunday weeks. */
@@ -79,6 +80,7 @@ data class DayDetail(
     val holiday: Holiday? = null,
     /** True when a working shift falls on a holiday and the setting silences holiday alarms. */
     val holidayNoAlarm: Boolean = false,
+    val note: String? = null,
 )
 
 private const val RANGE_MONTHS = 24L
@@ -178,6 +180,14 @@ class CalendarViewModel(
         viewModelScope.launch { repo.deleteHoliday(id) }
     }
 
+    fun saveNote(date: LocalDate, text: String) {
+        viewModelScope.launch { repo.setNote(date, text) }
+    }
+
+    fun deleteNote(date: LocalDate) {
+        viewModelScope.launch { repo.deleteNote(date) }
+    }
+
     fun resetToCycle(date: LocalDate) {
         viewModelScope.launch { repo.clearOverrides(date) }
     }
@@ -219,6 +229,7 @@ class CalendarViewModel(
                 hasOverride = r?.fromOverride == true, skipped = r?.alarmSkipped == true,
                 inMonth = YearMonth.from(d) == ym,
                 holiday = r?.holiday != null, holidayName = r?.holiday?.name,
+                hasNote = r?.note != null,
             )
         }.toList()
         return MonthUi(ym, days, canGoPrev = ym > first, canGoNext = ym < last)
@@ -247,6 +258,7 @@ class CalendarViewModel(
             cycleRest = r?.restType != null,
             holiday = r?.holiday,
             holidayNoAlarm = skipHolidays && r?.holiday != null && r.shifts.isNotEmpty(),
+            note = r?.note,
         )
     }
 

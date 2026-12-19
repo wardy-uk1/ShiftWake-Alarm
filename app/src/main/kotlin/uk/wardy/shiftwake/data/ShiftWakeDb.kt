@@ -9,8 +9,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [ShiftTypeEntity::class, CycleEntity::class, OverrideEntity::class, SkipEntity::class, HolidayEntity::class],
-    version = 2,
+    entities = [ShiftTypeEntity::class, CycleEntity::class, OverrideEntity::class, SkipEntity::class, HolidayEntity::class, DayNoteEntity::class],
+    version = 3,
 )
 @TypeConverters(Converters::class)
 abstract class ShiftWakeDb : RoomDatabase() {
@@ -19,6 +19,7 @@ abstract class ShiftWakeDb : RoomDatabase() {
     abstract fun overrides(): OverrideDao
     abstract fun skips(): SkipDao
     abstract fun holidays(): HolidayDao
+    abstract fun notes(): DayNoteDao
 
     companion object {
         /** Adds the holidays table; existing data is untouched. */
@@ -31,9 +32,19 @@ abstract class ShiftWakeDb : RoomDatabase() {
             }
         }
 
+        /** Adds the day_notes table; existing data is untouched. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `day_notes` (`date` INTEGER NOT NULL, `text` TEXT NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, PRIMARY KEY(`date`))",
+                )
+            }
+        }
+
         fun create(context: Context): ShiftWakeDb =
             Room.databaseBuilder(context, ShiftWakeDb::class.java, "shiftwake.db")
-                .addMigrations(MIGRATION_1_2).addCallback(Seed.callback).build()
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3).addCallback(Seed.callback).build()
 
         fun createInMemory(context: Context): ShiftWakeDb =
             Room.inMemoryDatabaseBuilder(context, ShiftWakeDb::class.java)

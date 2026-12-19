@@ -61,6 +61,9 @@ data class Holiday(val id: Long, val start: LocalDate, val end: LocalDate, val n
     operator fun contains(date: LocalDate): Boolean = !date.isBefore(start) && !date.isAfter(end)
 }
 
+/** A free-text note the user attached to a date. */
+data class DayNote(val date: LocalDate, val text: String)
+
 data class ResolvedDay(
     val date: LocalDate,
     val shifts: List<ResolvedShift>,
@@ -72,4 +75,6 @@ data class ResolvedDay(
     val restType: ShiftType? = null,
     /** The first holiday covering this date; the underlying shift is still resolved and shown. */
     val holiday: Holiday? = null,
+    /** The user's note for this date, if any. */
+    val note: String? = null,
 )

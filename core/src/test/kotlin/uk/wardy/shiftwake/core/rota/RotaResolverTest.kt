@@ -207,4 +207,14 @@ class RotaResolverTest {
         assertEquals(a, r.resolveDay(LocalDate.of(2026, 12, 4)).holiday)
         assertEquals(b, r.resolveDay(LocalDate.of(2026, 12, 6)).holiday)
     }
+
+    @Test
+    fun noteExposedOnDay() {
+        val noted = LocalDate.of(2026, 12, 2)
+        val r = RotaResolver(types, cycle, emptyMap(), emptySet(), notes = mapOf(noted to "Dentist 3pm"))
+        assertEquals("Dentist 3pm", r.resolveDay(noted).note)
+        assertNull(r.resolveDay(LocalDate.of(2026, 12, 3)).note)
+        // A note does not change the shift.
+        assertEquals(listOf("E"), codes(r.resolveDay(noted)))
+    }
 }

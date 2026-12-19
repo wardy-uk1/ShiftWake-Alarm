@@ -91,3 +91,11 @@ data class HolidayEntity(
 }
 
 fun Holiday.toEntity() = HolidayEntity(id, start, end, name)
+
+/** The user's free-text note for one date; [updatedAt] is epoch milliseconds. */
+@Entity(tableName = "day_notes")
+data class DayNoteEntity(
+    @PrimaryKey val date: LocalDate,
+    val text: String,
+    val updatedAt: Long,
+)

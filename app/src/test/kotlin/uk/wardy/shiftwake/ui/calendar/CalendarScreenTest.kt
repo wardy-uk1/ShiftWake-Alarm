@@ -8,7 +8,10 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
@@ -164,6 +167,58 @@ class CalendarScreenTest {
         assertNull(saved.name)
     }
 
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp")
+    fun calendarShowsNoteIndicator() {
+        runBlocking { repo.setNote(LocalDate.of(2026, 12, 18), "Dentist") }
+        show()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasContentDescription("has note", substring = true)).fetchSemanticsNodes().size == 1
+        }
+        rule.onNode(hasContentDescription("Friday 18 December", substring = true)).assertIsDisplayed()
+        rule.onNode(hasContentDescription("has note", substring = true)).assertIsDisplayed()
+        // Only the noted day carries it.
+        rule.onAllNodes(hasContentDescription("has note", substring = true)).assertCountEquals(1)
+        rule.onNode(hasContentDescription("Saturday 19 December has note", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp")
+    fun dayPanelAddEditDeleteNoteWithUndo() {
+        val day = LocalDate.of(2026, 12, 18)
+        show()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Add note").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Edit note").assertDoesNotExist()
+        // Add.
+        rule.onNodeWithText("Add note").performClick()
+        rule.onNodeWithText("0/500").assertIsDisplayed()
+        rule.onNodeWithTag(NOTE_FIELD_TAG).performTextInput("  Take the spare key ")
+        rule.onNodeWithText("Save").performClick()
+        rule.waitUntil(5_000) { runBlocking { repo.observeNotes().first() }.isNotEmpty() }
+        assertEquals("Take the spare key", runBlocking { repo.observeNotes().first() }[day])
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Take the spare key").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Add note").assertDoesNotExist()
+        // Edit: the dialog starts with the current text; Cancel changes nothing.
+        rule.onNodeWithText("Edit note").performClick()
+        rule.onNodeWithTag(NOTE_FIELD_TAG).assertTextContains("Take the spare key")
+        rule.onNodeWithText("Cancel").performClick()
+        assertEquals("Take the spare key", runBlocking { repo.observeNotes().first() }[day])
+        rule.onNodeWithText("Edit note").performClick()
+        rule.onNodeWithTag(NOTE_FIELD_TAG).performTextReplacement("Swap with Sam")
+        rule.onNodeWithText("Save").performClick()
+        rule.waitUntil(5_000) { runBlocking { repo.observeNotes().first() }[day] == "Swap with Sam" }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Swap with Sam").fetchSemanticsNodes().isNotEmpty() }
+        // Delete offers Undo.
+        rule.onNodeWithText("Delete note").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Undo").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Note deleted").assertIsDisplayed()
+        assertTrue(runBlocking { repo.observeNotes().first() }.isEmpty())
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitUntil(5_000) { runBlocking { repo.observeNotes().first() }.isNotEmpty() }
+        assertEquals("Swap with Sam", runBlocking { repo.observeNotes().first() }[day])
+    }
+
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTagCount(tag: String) =
         onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().size
+
 }

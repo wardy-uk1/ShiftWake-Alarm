@@ -72,6 +72,9 @@ fun CalendarScreen(
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
     val onMarkHoliday: (java.time.LocalDate) -> Unit = { editor = "new:${it.toEpochDay()}" }
     val onEditHoliday: (uk.wardy.shiftwake.core.model.Holiday) -> Unit = { editor = "edit:${it.id}" }
+    // "<epochDay>" of the day whose note is being edited; the typed text is saved by the dialog itself.
+    var noteEditor by rememberSaveable { mutableStateOf<Long?>(null) }
+    val onEditNote: (java.time.LocalDate) -> Unit = { noteEditor = it.toEpochDay() }
     val expanded = windowWidthClass() == WindowWidthSizeClass.Expanded
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -82,6 +85,15 @@ fun CalendarScreen(
         scope.launch {
             // Undo re-saves with the same id, restoring the holiday exactly.
             if (snackbar.showSnackbar("Holiday deleted", actionLabel = "Undo") == SnackbarResult.ActionPerformed) vm.saveHoliday(h)
+        }
+    }
+
+    val onDeleteNote: (java.time.LocalDate, String) -> Unit = { date, text ->
+        vm.deleteNote(date)
+        if (!expanded) vm.select(null)
+        scope.launch {
+            // Undo saves the same text back.
+            if (snackbar.showSnackbar("Note deleted", actionLabel = "Undo") == SnackbarResult.ActionPerformed) vm.saveNote(date, text)
         }
     }
 
@@ -98,18 +110,28 @@ fun CalendarScreen(
                 Column(Modifier.weight(3f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     MonthPane(vm, month, header, selected ?: vm.today)
                 }
-                DayPanel(panel, types, vm, Modifier.weight(2f).padding(bottom = 16.dp), onEditHoliday, onMarkHoliday, onDeleteHoliday)
+                DayPanel(panel, types, vm, Modifier.weight(2f).padding(bottom = 16.dp), onEditHoliday, onMarkHoliday, onDeleteHoliday, onEditNote, onDeleteNote)
             }
         } else {
             AdaptiveColumn(scroll = true) { MonthPane(vm, month, header, selected) }
             // The panel flow can lag the tap by a frame; wait until it describes the tapped day.
-            if (selected != null && panel.date == selected) DaySheet(panel, types, vm, onDismiss = { vm.select(null) }, onEditHoliday = onEditHoliday, onMarkHoliday = onMarkHoliday, onDeleteHoliday = onDeleteHoliday)
+            if (selected != null && panel.date == selected) DaySheet(panel, types, vm, onDismiss = { vm.select(null) }, onEditHoliday = onEditHoliday, onMarkHoliday = onMarkHoliday, onDeleteHoliday = onDeleteHoliday, onEditNote = onEditNote, onDeleteNote = onDeleteNote)
         }
     }
     SnackbarHost(
         snackbar,
         Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing),
     )
+    }
+
+    noteEditor?.let { epochDay ->
+        val date = java.time.LocalDate.ofEpochDay(epochDay)
+        NoteEditorDialog(
+            date = date,
+            initial = if (panel.date == date) panel.note.orEmpty() else "",
+            onSave = { vm.saveNote(date, it); noteEditor = null },
+            onDismiss = { noteEditor = null },
+        )
     }
 
     editor?.let { key ->
