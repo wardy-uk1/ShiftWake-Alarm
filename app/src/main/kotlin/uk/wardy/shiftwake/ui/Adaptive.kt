@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -63,16 +66,20 @@ fun AdaptiveColumn(
     }
 }
 
-/** A back button and optional title above [content], which is laid out in an [AdaptiveColumn]. */
+/**
+ * A back button and optional title above [content], which is laid out in an [AdaptiveColumn].
+ * Keeps clear of the system bars, cutouts and keyboard ([insets]) because the app draws edge to edge.
+ */
 @Composable
 fun ScreenScaffold(
     title: String?,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     scroll: Boolean = true,
+    insets: WindowInsets = WindowInsets.safeDrawing,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize().windowInsetsPadding(insets)) {
         if (onBack != null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 TextButton(onClick = onBack) { Text("Back") }

@@ -15,6 +15,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,16 +47,29 @@ fun ShiftTypesScreen(
 ) {
     val types by vm.types.collectAsState()
     var editing by rememberSaveable { mutableLongStateOf(NOT_EDITING) }
+    val scope = rememberCoroutineScope()
+    // Every way out of the editor goes through here so unsaved imported sounds are cleaned up.
+    fun leaveEditor() {
+        editing = NOT_EDITING
+        scope.launch { vm.discardDraftSounds() }
+    }
+    var swept by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!swept) {
+            swept = true
+            vm.sweepSounds()
+        }
+    }
     val editingType = if (editing == NOT_EDITING) null else types.firstOrNull { it.id == editing } ?: blankShiftType()
 
     if (editingType != null) {
-        BackHandler { editing = NOT_EDITING }
+        BackHandler { leaveEditor() }
         ScreenScaffold(
             title = if (editing == NEW_TYPE) "New shift type" else "Edit ${editingType.name}",
-            onBack = { editing = NOT_EDITING },
+            onBack = { leaveEditor() },
             modifier = modifier,
         ) {
-            ShiftTypeEditor(initial = editingType, vm = vm, onClose = { editing = NOT_EDITING })
+            ShiftTypeEditor(initial = editingType, vm = vm, onClose = { leaveEditor() })
         }
         return
     }

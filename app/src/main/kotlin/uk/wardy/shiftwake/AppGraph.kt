@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import uk.wardy.shiftwake.alarm.AlarmScheduler
 import uk.wardy.shiftwake.alarm.NextAlarmNotifier
@@ -40,6 +41,7 @@ class AppGraph(
     fun start() {
         requestReschedule()
         appScope.launch { repository.changes.collect { requestReschedule() } }
+        appScope.launch { sweepSounds() }
     }
 
     /**
@@ -56,6 +58,18 @@ class AppGraph(
         } catch (e: Exception) {
             Log.e(TAG, "Reschedule failed; falling back to cache", e)
             scheduler.scheduleFromCache()
+        }
+    }
+
+    /** Deletes copied sound files no shift type uses. Skipped while the database is unreadable (before unlock). */
+    private suspend fun sweepSounds() {
+        try {
+            val used = repository.observeShiftTypes().first().mapNotNull { it.ringtoneUri }.toSet()
+            sounds.sweepUnused(used)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Sound sweep skipped", e)
         }
     }
 

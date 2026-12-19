@@ -41,7 +41,9 @@ fun CycleBuilderScreen(
 ) {
     val types by vm.types.collectAsState()
     val pattern by vm.pattern.collectAsState()
-    val day by vm.dayOfCycle.collectAsState()
+    val anchor by vm.anchor.collectAsState()
+    val error by vm.error.collectAsState()
+    val day = vm.dayOfCycle(pattern, anchor)
     val byId = types.associateBy { it.id }
 
     ScreenScaffold(title = "Your cycle", onBack = onBack, modifier = modifier) {
@@ -90,11 +92,12 @@ fun CycleBuilderScreen(
                 display = { "$it of ${pattern.size}" }, onChange = vm::setDayOfCycle,
             )
             Text("Next 14 days", style = MaterialTheme.typography.titleMedium)
-            vm.preview(types, pattern, day).forEach { PreviewRow(it) }
+            vm.preview(types, pattern, anchor).forEach { PreviewRow(it) }
         } else {
             Text("Add at least one day to continue.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button(onClick = onAction, enabled = pattern.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text(actionLabel) }
     }
 }

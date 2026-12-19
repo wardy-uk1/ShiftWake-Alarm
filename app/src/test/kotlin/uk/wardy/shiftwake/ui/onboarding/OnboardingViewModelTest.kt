@@ -4,7 +4,9 @@ import android.app.Application
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -30,7 +32,10 @@ import uk.wardy.shiftwake.data.ShiftWakeDb
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
+import androidx.lifecycle.SavedStateHandle
 import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -44,6 +49,20 @@ class OnboardingViewModelTest {
     private lateinit var db: ShiftWakeDb
     private lateinit var repo: RotaRepository
     private lateinit var vm: OnboardingViewModel
+    private val handle = SavedStateHandle()
+    private val clock = MutableClock(TestShiftWakeApp.TEST_NOW)
+
+    private class MutableClock(var now: Instant, private val z: ZoneId = ZoneOffset.UTC) : Clock() {
+        override fun getZone(): ZoneId = z
+        override fun withZone(zone: ZoneId): Clock = MutableClock(now, zone).also { it.now = now }.let { c ->
+            object : Clock() {
+                override fun getZone(): ZoneId = zone
+                override fun withZone(zone: ZoneId): Clock = this@MutableClock.withZone(zone)
+                override fun instant(): Instant = this@MutableClock.now
+            }
+        }
+        override fun instant(): Instant = now
+    }
     private val prefs get() = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     @Before
@@ -52,11 +71,12 @@ class OnboardingViewModelTest {
         prefs.edit().clear().commit()
         db = ShiftWakeDb.createInMemory(context)
         repo = RotaRepository(db)
-        vm = OnboardingViewModel(repo, prefs, Clock.fixed(TestShiftWakeApp.TEST_NOW, zone), zone, SoundStore(context))
+        vm = OnboardingViewModel(repo, prefs, clock, zone, SoundStore(context), handle)
     }
 
     @After
     fun tearDown() {
+        vm.viewModelScope.cancel()
         db.close()
         Dispatchers.resetMain()
     }
@@ -82,7 +102,7 @@ class OnboardingViewModelTest {
         vm.append(e)
         vm.append(o)
         vm.setDayOfCycle(2)
-        vm.finish().join()
+        vm.finish()
         val cycle = db.cycle().get()!!.toModel()
         assertEquals(listOf(e, e, o), cycle.pattern)
         assertEquals(LocalDate.of(2026, 12, 18).minusDays(1), cycle.anchorDate)
@@ -92,7 +112,7 @@ class OnboardingViewModelTest {
 
     @Test
     fun emptyPatternRejected() = runBlocking {
-        vm.finish().join()
+        vm.finish()
         assertNull(db.cycle().get())
         assertFalse(prefs.getBoolean("onboarded", false))
         assertNotNull(vm.error.value)
@@ -124,7 +144,7 @@ class OnboardingViewModelTest {
         val e = id("Early")
         vm.append(e)
         vm.setDayOfCycle(1)
-        vm.finish().join()
+        vm.finish()
         assertNotNull(vm.deleteShiftType(e))
         assertNull(vm.deleteShiftType(id("Sick")))
     }
@@ -169,5 +189,101 @@ class OnboardingViewModelTest {
         assertNull(vm.saveShiftType(saved.copy(ringtoneUri = second)))
         assertFalse(File(Uri.parse(first).path!!).exists())
         assertTrue(File(Uri.parse(second).path!!).exists())
+    }
+
+    @Test
+    fun finishFailureStaysAndShowsError() = runBlocking {
+        vm.append(id("Early"))
+        db.openHelper.writableDatabase.execSQL("DROP TABLE cycle")
+        val r = vm.finish()
+        assertTrue(r.isFailure)
+        assertNotNull(vm.error.value)
+        assertFalse(prefs.getBoolean("onboarded", false))
+    }
+
+    @Test
+    fun draftRestoredFromSavedState() = runBlocking {
+        val e = id("Early")
+        val o = id("Off")
+        vm.append(e)
+        vm.append(o)
+        vm.setDayOfCycle(2)
+        val revived = OnboardingViewModel(repo, prefs, clock, zone, SoundStore(context), handle)
+        assertEquals(listOf(e, o), revived.pattern.value)
+        assertEquals(LocalDate.of(2026, 12, 17), revived.anchor.value)
+        assertEquals(2, revived.dayOfCycle(revived.pattern.value, revived.anchor.value))
+    }
+
+    @Test
+    fun reenteringCycleDiscardsUnsavedDraft() = runBlocking {
+        val e = id("Early")
+        vm.append(e)
+        vm.finish()
+        vm.append(id("Off"))
+        assertEquals(2, vm.pattern.value.size)
+        vm.loadSaved().join()
+        assertEquals(listOf(e), vm.pattern.value)
+    }
+
+    @Test
+    fun anchorStableAcrossMidnight() = runBlocking {
+        val e = id("Early")
+        vm.append(e)
+        vm.append(e)
+        vm.append(id("Off"))
+        vm.setDayOfCycle(2)
+        clock.now = clock.now.plusSeconds(24 * 3600)
+        vm.finish()
+        assertEquals(LocalDate.of(2026, 12, 17), db.cycle().get()!!.toModel().anchorDate)
+        // The next day is now day 3 of the pattern.
+        assertEquals(3, vm.dayOfCycle(vm.pattern.value, vm.anchor.value))
+    }
+
+    @Test
+    fun sweepDeletesUnreferenced() {
+        val store = SoundStore(context)
+        val a = Uri.parse("content://fake.provider/a.mp3")
+        val b = Uri.parse("content://fake.provider/b.mp3")
+        shadowOf(context.contentResolver).registerInputStream(a, ByteArrayInputStream(ByteArray(10)))
+        shadowOf(context.contentResolver).registerInputStream(b, ByteArrayInputStream(ByteArray(10)))
+        val keep = store.import(a)
+        val drop = store.import(b)
+        store.sweepUnused(setOf(keep))
+        assertTrue(File(Uri.parse(keep).path!!).exists())
+        assertFalse(File(Uri.parse(drop).path!!).exists())
+    }
+
+    @Test
+    fun soundKeptWhileAnotherTypeUsesIt() = runBlocking {
+        val src = Uri.parse("content://fake.provider/shared.mp3")
+        shadowOf(context.contentResolver).registerInputStream(src, ByteArrayInputStream(ByteArray(10)))
+        val shared = vm.importSound(src).getOrThrow()
+        assertNull(vm.saveShiftType(newType("One", "1").copy(ringtoneUri = shared)))
+        assertNull(vm.saveShiftType(newType("Two", "2").copy(ringtoneUri = shared)))
+        val one = repo.observeShiftTypes().first().first { it.shortCode == "1" }
+        assertNull(vm.saveShiftType(one.copy(ringtoneUri = null)))
+        assertTrue(File(Uri.parse(shared).path!!).exists())
+    }
+
+    @Test
+    fun abandonedDraftSoundDeleted() = runBlocking {
+        val src = Uri.parse("content://fake.provider/draft.mp3")
+        shadowOf(context.contentResolver).registerInputStream(src, ByteArrayInputStream(ByteArray(10)))
+        val draft = vm.importSound(src).getOrThrow()
+        vm.discardDraftSounds()
+        assertFalse(File(Uri.parse(draft).path!!).exists())
+    }
+
+    @Test
+    fun sameStartAndEndRejectedForWorkingType() = runBlocking {
+        val t = newType("Day", "D").copy(end = LocalTime.of(6, 0))
+        assertEquals("Start and end can't be the same", vm.saveShiftType(t))
+    }
+
+    @Test
+    fun deleteFailureGivesFriendlyMessage() = runBlocking {
+        val sick = id("Sick")
+        db.openHelper.writableDatabase.execSQL("DROP TABLE day_override")
+        assertNotNull(vm.deleteShiftType(sick))
     }
 }

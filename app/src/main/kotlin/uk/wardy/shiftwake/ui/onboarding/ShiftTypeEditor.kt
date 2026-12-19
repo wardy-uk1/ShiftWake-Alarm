@@ -100,23 +100,21 @@ fun ShiftTypeEditor(
     val preview = rememberSoundPreview()
     val context = LocalContext.current
 
-    /** A sound imported in this editor but not saved yet is only a draft; drop it when it's replaced or abandoned. */
-    fun dropDraftSound() {
-        val draft = sound
-        if (draft != null && draft != initial.ringtoneUri) scope.launch { vm.discardSoundIfUnused(draft) }
+    /** Deletes imported sounds in this editor that were replaced; [keep] is the one now chosen. */
+    fun dropDraftSounds(keep: String? = null) {
+        scope.launch { vm.discardDraftSounds(keep) }
     }
 
     fun close() {
         preview.stop()
-        dropDraftSound()
         onClose()
     }
 
     val systemPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) {
             val picked = r.data?.let { IntentCompat.getParcelableExtra(it, RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java) }
-            dropDraftSound()
             sound = picked?.toString()
+            dropDraftSounds()
             soundMessage = null
         }
     }
@@ -124,8 +122,8 @@ fun ShiftTypeEditor(
         if (uri != null) scope.launch {
             vm.importSound(uri)
                 .onSuccess {
-                    dropDraftSound()
                     sound = it
+                    dropDraftSounds(keep = it)
                     soundMessage = null
                 }
                 .onFailure { soundMessage = it.message }
@@ -172,7 +170,7 @@ fun ShiftTypeEditor(
         Text("Sound", style = MaterialTheme.typography.titleMedium)
         Text(soundLabel(context, sound, vm), color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { preview.stop(); dropDraftSound(); sound = null; soundMessage = null }) { Text("Default alarm") }
+            OutlinedButton(onClick = { preview.stop(); sound = null; dropDraftSounds(); soundMessage = null }) { Text("Default alarm") }
             OutlinedButton(onClick = {
                 preview.stop()
                 systemPicker.launch(

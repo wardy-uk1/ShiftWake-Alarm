@@ -17,7 +17,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import uk.wardy.shiftwake.ui.ScreenScaffold
 import uk.wardy.shiftwake.ui.permissions.PermissionsScreen
@@ -41,10 +43,8 @@ fun OnboardingFlow(vm: OnboardingViewModel, onFinished: () -> Unit, modifier: Mo
         )
         STEP_PERMISSIONS -> PermissionsStep(
             onBack = { step = STEP_CYCLE },
-            onNext = {
-                vm.finish()
-                step = STEP_DONE
-            },
+            vm = vm,
+            onNext = { step = STEP_DONE },
             modifier = modifier,
         )
         else -> DoneStep(vm, onFinished, modifier)
@@ -52,7 +52,9 @@ fun OnboardingFlow(vm: OnboardingViewModel, onFinished: () -> Unit, modifier: Mo
 }
 
 @Composable
-private fun PermissionsStep(onBack: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier) {
+private fun PermissionsStep(vm: OnboardingViewModel, onBack: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    val error by vm.error.collectAsState()
     var asked by rememberSaveable { mutableStateOf(false) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
@@ -63,13 +65,16 @@ private fun PermissionsStep(onBack: () -> Unit, onNext: () -> Unit, modifier: Mo
     }
     ScreenScaffold(title = null, onBack = onBack, modifier = modifier, scroll = false) {
         Box(Modifier.weight(1f)) { PermissionsScreen() }
-        Button(onClick = onNext, modifier = Modifier.fillMaxWidth()) { Text("Next") }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        // Saves the cycle first; the flow only moves on once that worked.
+        Button(onClick = { scope.launch { vm.finish().onSuccess { onNext() } } }, modifier = Modifier.fillMaxWidth()) { Text("Next") }
     }
 }
 
 @Composable
 private fun DoneStep(vm: OnboardingViewModel, onFinished: () -> Unit, modifier: Modifier = Modifier) {
     val next by vm.nextAlarm.collectAsState()
+    LaunchedEffect(Unit) { if (next == null) vm.refreshNextAlarm() }
     ScreenScaffold(title = "You're all set", onBack = null, modifier = modifier) {
         Text("Next alarm", style = MaterialTheme.typography.titleMedium)
         Text(next ?: "Working it out…", style = MaterialTheme.typography.headlineSmall)

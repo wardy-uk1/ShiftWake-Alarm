@@ -3,6 +3,9 @@ package uk.wardy.shiftwake.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
@@ -10,7 +13,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -52,7 +62,7 @@ fun ShiftWakeNavHost(graph: AppGraph, modifier: Modifier = Modifier, nav: NavHos
         }
         composable(Routes.CALENDAR) {
             val missing = rememberPermissionStatus().filterValues { !it }.keys
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 PermissionsBanner(missing = missing, onFix = { nav.navigate(Routes.PERMISSIONS) })
                 // Task 8 replaces this placeholder with the calendar.
                 ScreenScaffold(title = "Calendar", onBack = null) {
@@ -82,9 +92,18 @@ fun ShiftWakeNavHost(graph: AppGraph, modifier: Modifier = Modifier, nav: NavHos
         }
         composable(Routes.SETTINGS_SHIFT_TYPES) { ShiftTypesScreen(vm, onBack = back) }
         composable(Routes.SETTINGS_CYCLE) {
+            // Each visit starts from the saved cycle, so an unsaved draft never looks saved. The flag keeps
+            // the draft across rotation and process death.
+            var loaded by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                if (!loaded) {
+                    vm.loadSaved().join()
+                    loaded = true
+                }
+            }
+            val scope = rememberCoroutineScope()
             CycleBuilderScreen(vm, onBack = back, actionLabel = "Save", onAction = {
-                vm.finish()
-                nav.popBackStack()
+                scope.launch { vm.finish().onSuccess { nav.popBackStack() } }
             })
         }
     }

@@ -58,6 +58,13 @@ class SoundStore(private val context: Context) {
         if (owns(uri)) fileOf(uri)?.delete()
     }
 
+    /** Deletes every copied file whose Uri is not in [referenced]. */
+    fun sweepUnused(referenced: Set<String>) {
+        dir.listFiles()?.forEach { f ->
+            if (f.isFile && Uri.fromFile(f).toString() !in referenced) f.delete()
+        }
+    }
+
     /** The user-facing name of a copied file, or null if [uri] isn't one of ours. */
     fun nameOf(uri: String?): String? =
         if (owns(uri)) fileOf(uri)?.name?.substringAfter(SEPARATOR) else null
