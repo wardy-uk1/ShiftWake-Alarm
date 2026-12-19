@@ -34,12 +34,18 @@ class AlarmReceiver : BroadcastReceiver() {
         val id = FireId(dateDay, startSecond, count)
         Log.i(TAG, "Alarm fired: shiftDate=$dateDay")
 
-        val claim = graph.scheduler.claimFire(id)
+        // A corrupt cache must never stop the alarm ringing: on any failure, ring anyway.
+        val claim = try {
+            graph.scheduler.claimFire(id)
+        } catch (e: Exception) {
+            Log.e(TAG, "Couldn't read the alarm cache; ringing anyway", e)
+            AlarmScheduler.FireClaim(duplicate = false, label = null)
+        }
         if (claim.duplicate) {
             Log.w(TAG, "This alarm already rang; not ringing again")
             return graph.requestReschedule()
         }
-        graph.snoozes.get()?.let {
+        runCatching { graph.snoozes.get() }.getOrNull()?.let {
             if (it.shiftDate.toEpochDay() == dateDay && it.shiftStart.toSecondOfDay() == startSecond) {
                 graph.snoozes.clear()
             }
