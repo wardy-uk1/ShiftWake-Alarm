@@ -35,7 +35,7 @@ data class UpdateUiState(
 class UpdateViewModel(
     private val manager: UpdateManager,
     private val applier: UpdateApplier,
-    private val installFile: (File) -> Unit,
+    private val installFile: suspend (File) -> Unit,
     private val canRequestInstalls: () -> Boolean,
     current: String,
 ) : ViewModel() {
@@ -46,7 +46,6 @@ class UpdateViewModel(
     val checkStatus: StateFlow<CheckStatus> = _checkStatus
 
     private var ready: File? = null
-    private var job: Job? = null
 
     /** Shows the release the last check found, or checks now if this process hasn't (e.g. opened from the notification). */
     fun load(): Job = viewModelScope.launch {
@@ -61,6 +60,7 @@ class UpdateViewModel(
             when (result) {
                 is CheckResult.Available -> it.copy(loading = false, release = result.info)
                 is CheckResult.UpToDate -> it.copy(loading = false)
+                is CheckResult.NoAppFile -> it.copy(loading = false, message = "Latest release has no app file yet")
                 is CheckResult.Failed -> it.copy(loading = false, message = "Couldn't check for updates. Try again later.")
             }
         }
@@ -71,7 +71,7 @@ class UpdateViewModel(
         _checkStatus.value = CheckStatus.CHECKING
         _checkStatus.value = when (manager.check(notify = false)) {
             is CheckResult.Available -> CheckStatus.FOUND
-            is CheckResult.UpToDate -> CheckStatus.UP_TO_DATE
+            is CheckResult.UpToDate, is CheckResult.NoAppFile -> CheckStatus.UP_TO_DATE
             is CheckResult.Failed -> CheckStatus.FAILED
         }
     }
@@ -80,10 +80,10 @@ class UpdateViewModel(
         _checkStatus.value = CheckStatus.IDLE
     }
 
-    fun install() {
-        val release = _ui.value.release ?: return
-        if (_ui.value.busy) return
-        job = viewModelScope.launch {
+    fun install(): Job {
+        val release = _ui.value.release
+        if (release == null || _ui.value.busy) return Job().also { it.complete() }
+        return viewModelScope.launch {
             try {
                 _ui.update { it.copy(progress = 0f, message = null, needsInstallPermission = false) }
                 val file = ready?.takeIf { it.isFile } ?: applier.prepare(release) { done, total ->
@@ -109,9 +109,8 @@ class UpdateViewModel(
     }
 
     /** Back from the "install unknown apps" settings: carry on if the permission is now granted. */
-    fun onResumed() {
-        if (_ui.value.needsInstallPermission && ready != null && canRequestInstalls()) install()
-    }
+    fun onResumed(): Job =
+        if (_ui.value.needsInstallPermission && ready != null && canRequestInstalls()) install() else Job().also { it.complete() }
 
     fun notNow() {
         _ui.value.release?.let { manager.dismiss(it.version) }
@@ -125,7 +124,7 @@ class UpdateViewModel(
                     UpdateViewModel(
                         graph.updates,
                         UpdateApplier(Downloader(graph.updatesDir), PackageFacts.installed(app)) { PackageFacts.archive(app, it) },
-                        ApkInstaller(app)::install,
+                        ApkInstaller(app).let { installer -> { file: File -> installer.install(file, graph.updates.latest.value?.version.orEmpty()) } },
                         { app.packageManager.canRequestPackageInstalls() },
                         BuildConfig.VERSION_NAME,
                     )

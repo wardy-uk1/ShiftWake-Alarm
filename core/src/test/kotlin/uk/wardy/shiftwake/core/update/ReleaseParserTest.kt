@@ -72,6 +72,22 @@ class ReleaseParserTest {
     }
 
     @Test
+    fun apkUrlOutsideRepoRejected() {
+        fun withUrl(u: String) = release(assets = """{"name":"ShiftWake-Alarm-v1.2.3.apk","size":5,"browser_download_url":"$u"}""")
+        assertNull(parseLatestRelease(withUrl("https://github.com/someone-else/ShiftWake-Alarm/releases/download/v1.2.3/ShiftWake-Alarm-v1.2.3.apk")))
+        assertNull(parseLatestRelease(withUrl("https://github.com/wardy-uk1/ShiftWake-Alarm/raw/main/ShiftWake-Alarm-v1.2.3.apk")))
+        assertNull(parseLatestRelease(withUrl("https://evil.example.com/wardy-uk1/ShiftWake-Alarm/releases/download/v1.2.3/a.apk")))
+        assertNotNull(parseLatestRelease(withUrl("https://github.com/wardy-uk1/ShiftWake-Alarm/releases/download/v1.2.3/ShiftWake-Alarm-v1.2.3.apk")))
+    }
+
+    @Test
+    fun publishedReleaseWithoutAnApkIsStillRecognised() {
+        assertTrue(isPublishedRelease(release(assets = "")))
+        assertFalse(isPublishedRelease(release(prerelease = true)))
+        assertFalse(isPublishedRelease("not json"))
+    }
+
+    @Test
     fun isNewerCases() {
         assertTrue(isNewer("1.0.10", "1.0.9"))
         assertTrue(isNewer("1.1.0", "1.0.99"))

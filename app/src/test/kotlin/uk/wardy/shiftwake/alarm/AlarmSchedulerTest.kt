@@ -1,5 +1,6 @@
 package uk.wardy.shiftwake.alarm
 
+import uk.wardy.shiftwake.awaitJobs
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Context
@@ -131,7 +132,7 @@ class AlarmSchedulerTest {
         graph.snoozes.set(snoozeAt, LocalDate.of(2026, 12, 18), LocalTime.of(5, 0), 1)
         try {
             val job = SystemEventsReceiver().handle(context, Intent(Intent.ACTION_BOOT_COMPLETED), null)
-            runBlocking { job.join() }
+            awaitJobs(job)
             assertEquals(listOf(snoozeAt.toEpochMilli()), scheduledMillis())
         } finally {
             graph.snoozes.clear()
@@ -276,9 +277,9 @@ class AlarmSchedulerTest {
         val graph = (context as ShiftWakeApp).graph
         cache.save(cached(now.minusSeconds(3600)))
         val soon = listOf(now.plusSeconds(5).toEpochMilli())
-        runBlocking { SystemEventsReceiver().handle(context, Intent(Intent.ACTION_LOCKED_BOOT_COMPLETED), null).join() }
+        awaitJobs(SystemEventsReceiver().handle(context, Intent(Intent.ACTION_LOCKED_BOOT_COMPLETED), null))
         assertEquals(soon, scheduledMillis())
-        runBlocking { SystemEventsReceiver().handle(context, Intent(Intent.ACTION_BOOT_COMPLETED), null).join() }
+        awaitJobs(SystemEventsReceiver().handle(context, Intent(Intent.ACTION_BOOT_COMPLETED), null))
         assertEquals(soon, scheduledMillis())
         assertNotNull(graph)
     }
@@ -329,7 +330,7 @@ class AlarmSchedulerTest {
         val soon = listOf(now.plusSeconds(5).toEpochMilli())
         listOf(Intent.ACTION_LOCKED_BOOT_COMPLETED, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_TIME_CHANGED)
             .forEach {
-                runBlocking { SystemEventsReceiver().handle(context, Intent(it), null).join() }
+                awaitJobs(SystemEventsReceiver().handle(context, Intent(it), null))
                 assertEquals(it, soon, scheduledMillis())
             }
         assertEquals(now.minusSeconds(3600), cache.load()!!.originalTriggerAt)

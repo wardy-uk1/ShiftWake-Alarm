@@ -60,9 +60,19 @@ fun parseLatestRelease(body: String): ReleaseInfo? {
     return ReleaseInfo(version, dto.body.orEmpty(), url, asset.size, published)
 }
 
+/** True for a real (not draft, not prerelease) release with a version tag, whether or not it has the app file yet. */
+fun isPublishedRelease(body: String): Boolean = try {
+    val dto = releaseJson.decodeFromString(ReleaseDto.serializer(), body)
+    !dto.draft && !dto.prerelease && SEMVER.matches(dto.tagName?.removePrefix("v") ?: "")
+} catch (e: Exception) {
+    false
+}
+
+private const val DOWNLOAD_PATH = "/wardy-uk1/ShiftWake-Alarm/releases/download/"
+
 private fun isGitHubHttps(url: String): Boolean = try {
     val uri = URI(url)
-    uri.scheme == "https" && uri.host == "github.com"
+    uri.scheme == "https" && uri.host == "github.com" && uri.path.startsWith(DOWNLOAD_PATH)
 } catch (e: Exception) {
     false
 }

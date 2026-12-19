@@ -24,7 +24,10 @@ android {
         targetSdk = 35
         versionName = "1.0.0"
         // 1.2.3 -> 10203, so the code always rises with the version. CI checks the tag against versionName.
-        versionCode = versionName!!.split('.').map { it.toInt() }.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
+        versionCode = versionName!!.split('.').map { it.toInt() }.let { (major, minor, patch) ->
+            require(minor < 100 && patch < 100) { "versionName minor and patch must be below 100" }
+            major * 10000 + minor * 100 + patch
+        }
     }
 
     // Release signing comes from the environment (CI secrets). CI fails tag builds without it.

@@ -1,5 +1,6 @@
 package uk.wardy.shiftwake.backup
 
+import uk.wardy.shiftwake.awaitJobs
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Context
@@ -399,7 +400,7 @@ class BackupTest {
         job = launch(kotlinx.coroutines.Dispatchers.Default) {
             restorer { if (it == BackupRestorer.Stage.ROWS_WRITTEN) job.cancel() }.restore(plan)
         }
-        job.join()
+        awaitJobs(job)
         assertTrue(job.isCancelled)
         // The commit happened, so the restored shift type's sound must still be on disk.
         val uri = graph.db.shiftTypes().getAll().first { it.name == "Early" }.ringtoneUri!!

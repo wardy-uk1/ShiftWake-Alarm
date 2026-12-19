@@ -12,6 +12,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +40,11 @@ class UpdateWorkerTest {
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
         graph.settings.edit().clear().commit()
         app.getSystemService(NotificationManager::class.java).cancelAll()
+    }
+
+    @After
+    fun tearDown() {
+        WorkManagerTestInitHelper.closeWorkDatabase()
     }
 
     private fun runWorker() = runBlocking {
@@ -89,10 +95,33 @@ class UpdateWorkerTest {
     }
 
     @Test
+    fun failedCheckDoesNotCountAsChecked() {
+        graph.updateHttp = HttpGet { _, _ -> HttpResponse(429, "") }
+        runWorker()
+        assertEquals(0L, graph.updateStore.lastCheckMs)
+    }
+
+    @Test
+    fun notificationsNotAllowedDoesNotMarkTheVersionSeen() {
+        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        graph.updateHttp = HttpGet { _, _ -> HttpResponse(200, releaseJson("1.1.0")) }
+        runWorker()
+        assertEquals(0, posted().size)
+        assertEquals(null, graph.updateStore.lastSeenVersion)
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        runWorker()
+        assertEquals(1, posted().size)
+        assertEquals("1.1.0", graph.updateStore.lastSeenVersion)
+    }
+
+    @Test
     fun settingSwitchSchedulesAndCancelsWork() {
         fun states() = WorkManager.getInstance(app).getWorkInfosForUniqueWork(UpdateScheduler.WORK_NAME).get().map { it.state }
         graph.setUpdateAutoCheck(true)
         assertEquals(listOf(WorkInfo.State.ENQUEUED), states())
+        val info = WorkManager.getInstance(app).getWorkInfosForUniqueWork(UpdateScheduler.WORK_NAME).get().single()
+        assertEquals(androidx.work.NetworkType.CONNECTED, info.constraints.requiredNetworkType)
+        assertEquals(java.util.concurrent.TimeUnit.HOURS.toMillis(24), info.periodicityInfo!!.repeatIntervalMillis)
         // Switching on twice keeps the one request.
         graph.setUpdateAutoCheck(true)
         assertEquals(listOf(WorkInfo.State.ENQUEUED), states())

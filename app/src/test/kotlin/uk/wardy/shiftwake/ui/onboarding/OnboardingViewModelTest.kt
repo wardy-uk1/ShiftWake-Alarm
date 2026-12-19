@@ -1,5 +1,6 @@
 package uk.wardy.shiftwake.ui.onboarding
 
+import uk.wardy.shiftwake.awaitJobs
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -220,7 +221,7 @@ class OnboardingViewModelTest {
         vm.finish()
         vm.append(id("Off"))
         assertEquals(2, vm.pattern.value.size)
-        vm.loadSaved().join()
+        awaitJobs(vm.loadSaved())
         assertEquals(listOf(e), vm.pattern.value)
     }
 

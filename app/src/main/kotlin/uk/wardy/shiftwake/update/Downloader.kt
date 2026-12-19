@@ -16,7 +16,7 @@ private const val GENUINE_MESSAGE = "This download isn't a genuine ShiftWake upd
 class UpdateException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /** Downloads the APK into [dir] (the app's cacheDir/updates). */
-class Downloader(private val dir: File, private val opener: HttpOpener = UrlConnectionOpener) {
+class Downloader(private val dir: File, private val opener: HttpOpener = UrlConnectionOpener()) {
     /** Returns `ShiftWake-<version>.apk` once the whole file is there and its size is the one GitHub listed. */
     suspend fun download(info: ReleaseInfo, onProgress: (done: Long, total: Long) -> Unit): File = withContext(Dispatchers.IO) {
         if (info.apkSize <= 0 || info.apkSize > MAX_APK_BYTES) throw UpdateException("The update is too big to download safely.")

@@ -1,5 +1,6 @@
 package uk.wardy.shiftwake.widget
 
+import uk.wardy.shiftwake.awaitJobs
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Context
@@ -58,7 +59,7 @@ class WidgetUpdateTest {
         val snoozeAt = now.plusSeconds(3600)
         graph.snoozes.set(snoozeAt, LocalDate.of(2026, 12, 18), LocalTime.of(5, 0), 1)
         try {
-            runBlocking { MidnightReceiver().handle(context, null).join() }
+            awaitJobs(MidnightReceiver().handle(context, null))
             val alarms = shadowOf(context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).scheduledAlarms
             // The reschedule registered the snooze, and the receiver re-armed itself for the next 00:01.
             assertTrue(alarms.any { it.triggerAtMs == snoozeAt.toEpochMilli() })

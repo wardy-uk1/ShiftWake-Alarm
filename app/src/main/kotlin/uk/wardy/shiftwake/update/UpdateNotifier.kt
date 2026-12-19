@@ -16,9 +16,17 @@ import uk.wardy.shiftwake.R
 
 /** The "update available" notification (own "updates" channel, default importance) and the install result notices. */
 class UpdateNotifier(private val context: Context) {
-    fun notifyAvailable(version: String) {
+    /** Returns true if the notification was posted. */
+    fun notifyAvailable(version: String): Boolean =
         post(
             AVAILABLE_ID, "ShiftWake $version is available", "Tap to see what's new",
+            Intent(context, MainActivity::class.java).putExtra(EXTRA_OPEN_UPDATE, true), requestCode = 10,
+        )
+
+    /** The system wanted the user's confirmation but gave no screen to show: tap to open the Update screen. */
+    fun notifyFinishInstall(version: String) {
+        post(
+            RESULT_ID, "Tap to finish installing ShiftWake $version", "Open the update to continue",
             Intent(context, MainActivity::class.java).putExtra(EXTRA_OPEN_UPDATE, true), requestCode = 10,
         )
     }
@@ -35,8 +43,8 @@ class UpdateNotifier(private val context: Context) {
         NotificationManagerCompat.from(context).cancel(AVAILABLE_ID)
     }
 
-    private fun post(id: Int, title: String, text: String, target: Intent, requestCode: Int) {
-        if (!canPost()) return
+    private fun post(id: Int, title: String, text: String, target: Intent, requestCode: Int): Boolean {
+        if (!canPost()) return false
         context.getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL_ID, "Updates", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(
@@ -50,9 +58,11 @@ class UpdateNotifier(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()
-        try {
+        return try {
             NotificationManagerCompat.from(context).notify(id, notification)
+            true
         } catch (_: SecurityException) {
+            false
         }
     }
 

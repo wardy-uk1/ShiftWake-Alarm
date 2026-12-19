@@ -146,7 +146,7 @@ class AppGraph(
     val updateStore: UpdateStore by lazy { UpdateStore(settings) }
     /** The network for update checks; tests replace it. */
     @Volatile
-    var updateHttp: HttpGet = UrlConnectionHttpGet
+    var updateHttp: HttpGet = UrlConnectionHttpGet()
     val updates: UpdateManager by lazy {
         UpdateManager(updateStore, UpdateChecker({ url, headers -> updateHttp.get(url, headers) }, BuildConfig.VERSION_NAME), UpdateNotifier(context), clock)
     }

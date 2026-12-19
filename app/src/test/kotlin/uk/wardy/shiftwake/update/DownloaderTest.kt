@@ -73,4 +73,14 @@ class DownloaderTest {
         val ok = UpdateApplier(Downloader(dir, opener(data)), installed) { ArchiveFacts("uk.wardy.shiftwake", 10001, setOf("AA")) }
         assertTrue(runBlocking { ok.prepare(info(50)) { _, _ -> } }.isFile)
     }
+
+    @Test
+    fun serverSendsMoreThanApkSizeAborts() {
+        val dir = File(tmp.root, "updates")
+        val ex = runCatching {
+            runBlocking { Downloader(dir, opener(ByteArray(5000))).download(info(1000)) { _, _ -> } }
+        }.exceptionOrNull()
+        assertTrue(ex is UpdateException)
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
+    }
 }

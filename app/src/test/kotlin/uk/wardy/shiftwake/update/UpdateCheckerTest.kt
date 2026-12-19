@@ -47,4 +47,11 @@ class UpdateCheckerTest {
         assertEquals("application/vnd.github+json", headers["Accept"])
         assertEquals("ShiftWake/1.0.0", headers["User-Agent"])
     }
+
+    @Test
+    fun publishedReleaseWithoutAnApkFileIsNotAFailure() {
+        val noAssets = """{"tag_name":"v1.1.0","draft":false,"prerelease":false,"published_at":"2026-12-19T10:00:00Z","body":"x","assets":[]}"""
+        assertEquals(CheckResult.NoAppFile, check { _, _ -> HttpResponse(200, noAssets) })
+        assertTrue(check { _, _ -> HttpResponse(200, "{}") } is CheckResult.Failed)
+    }
 }

@@ -25,7 +25,7 @@ class UpdateManager(
         val result = checker.check()
         when (result) {
             is CheckResult.Failed -> Unit
-            is CheckResult.UpToDate -> {
+            is CheckResult.UpToDate, is CheckResult.NoAppFile -> {
                 store.lastCheckMs = clock.millis()
                 _latest.value = null
             }
@@ -34,8 +34,8 @@ class UpdateManager(
                 _latest.value = result.info
                 val version = result.info.version
                 if (notify && version != store.dismissedVersion && version != store.lastSeenVersion) {
-                    store.lastSeenVersion = version
-                    notifier.notifyAvailable(version)
+                    // Only once it was really posted: with notifications off, a later check tries again.
+                    if (notifier.notifyAvailable(version)) store.lastSeenVersion = version
                 }
             }
         }

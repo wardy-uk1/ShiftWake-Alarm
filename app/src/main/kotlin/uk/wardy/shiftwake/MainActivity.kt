@@ -1,5 +1,6 @@
 package uk.wardy.shiftwake
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Color
@@ -11,13 +12,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import android.content.Intent
-import uk.wardy.shiftwake.update.UpdateNotifier
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -26,6 +24,7 @@ import kotlinx.coroutines.launch
 import uk.wardy.shiftwake.ui.ShiftWakeNavHost
 import uk.wardy.shiftwake.ui.theme.ShiftWakeTheme
 import uk.wardy.shiftwake.ui.theme.ThemeMode
+import uk.wardy.shiftwake.update.UpdateNotifier
 
 private const val LIGHT_NAV_SCRIM = 0xE6FFFFFF.toInt()
 private const val DARK_NAV_SCRIM = 0x801B1B1B.toInt()
