@@ -3,6 +3,9 @@ package uk.wardy.shiftwake.ui.permissions
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -74,12 +78,42 @@ fun PermissionsScreen(modifier: Modifier = Modifier) {
     }
 }
 
-private fun openSettings(context: Context, perm: Perm) {
+/**
+ * Opens the settings page for [p]. If the device has no such page, falls back to this app's
+ * details page, and as a last resort tells the user where to go by hand.
+ */
+fun launchSettings(
+    context: Context,
+    p: Perm,
+    start: (Intent) -> Unit,
+    toast: (String) -> Unit,
+) {
     try {
-        context.startActivity(settingsIntent(context, perm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        start(settingsIntent(context, p))
+        return
     } catch (_: ActivityNotFoundException) {
-        // No settings page for this on the device; the user can still use system settings by hand.
     }
+    try {
+        start(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${context.packageName}"),
+            ),
+        )
+    } catch (_: ActivityNotFoundException) {
+        toast(SETTINGS_HELP)
+    }
+}
+
+const val SETTINGS_HELP = "Open Settings > Apps > ShiftWake Alarm to allow this."
+
+private fun openSettings(context: Context, perm: Perm) {
+    launchSettings(
+        context,
+        perm,
+        start = { context.startActivity(it) },
+        toast = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
+    )
 }
 
 /** Red banner for the main screen; also the in-app fallback when the alarm warning can't post. */
@@ -92,7 +126,7 @@ fun PermissionsBanner(missing: Set<Perm>, onFix: () -> Unit, modifier: Modifier 
         modifier = modifier
             .fillMaxWidth()
             .background(Red)
-            .clickable(onClick = onFix)
+            .clickable(role = Role.Button, onClick = onFix)
             .padding(16.dp),
     )
 }

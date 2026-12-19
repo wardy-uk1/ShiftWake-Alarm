@@ -67,4 +67,28 @@ class PermissionStatusTest {
             settingsIntent(context, Perm.NOTIFICATIONS).action,
         )
     }
+
+    @Test
+    fun fixFallsBackToAppDetails() {
+        val started = mutableListOf<android.content.Intent>()
+        val toasts = mutableListOf<String>()
+        launchSettings(
+            context, Perm.BATTERY,
+            start = {
+                started += it
+                if (started.size == 1) throw android.content.ActivityNotFoundException()
+            },
+            toast = { toasts += it },
+        )
+        assertEquals(2, started.size)
+        assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, started[1].action)
+        assertTrue(toasts.isEmpty())
+
+        launchSettings(
+            context, Perm.BATTERY,
+            start = { throw android.content.ActivityNotFoundException() },
+            toast = { toasts += it },
+        )
+        assertEquals(listOf("Open Settings > Apps > ShiftWake Alarm to allow this."), toasts)
+    }
 }
