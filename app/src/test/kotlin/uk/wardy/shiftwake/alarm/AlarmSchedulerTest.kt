@@ -1,0 +1,176 @@
+package uk.wardy.shiftwake.alarm
+
+import android.app.AlarmManager
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import uk.wardy.shiftwake.ShiftWakeApp
+import uk.wardy.shiftwake.core.model.Cycle
+import uk.wardy.shiftwake.data.RotaRepository
+import uk.wardy.shiftwake.data.ShiftWakeDb
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AlarmSchedulerTest {
+    private val zone = ZoneId.of("Europe/London")
+    private val now = Instant.parse("2026-12-18T22:00:00Z")
+    private val clock = Clock.fixed(now, ZoneOffset.UTC)
+
+    private lateinit var context: Application
+    private lateinit var db: ShiftWakeDb
+    private lateinit var repo: RotaRepository
+    private lateinit var snoozes: SnoozeStore
+    private lateinit var scheduler: AlarmScheduler
+    private lateinit var alarmManager: AlarmManager
+
+    // Seeded Early is 05:00-13:00 with a 60 minute offset, so its alarm is at 04:00.
+    private val earlyAlarm = Instant.parse("2026-12-19T04:00:00Z")
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        db = ShiftWakeDb.createInMemory(context)
+        repo = RotaRepository(db)
+        snoozes = SnoozeStore(context)
+        snoozes.clear()
+        scheduler = AlarmScheduler(context, repo, snoozes, clock, zone)
+        alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    }
+
+    @After
+    fun tearDown() {
+        snoozes.clear()
+        db.close()
+    }
+
+    private fun earlyId() = runBlocking { db.shiftTypes().getAll().first { it.name == "Early" }.id }
+
+    private fun everyDayEarly() = runBlocking {
+        repo.setCycle(Cycle(LocalDate.of(2026, 12, 19), listOf(earlyId())))
+    }
+
+    private fun scheduledMillis(): List<Long> =
+        shadowOf(alarmManager).scheduledAlarms.map { it.triggerAtMs }
+
+    @Test
+    fun schedulesNextAlarmClock() = runBlocking {
+        everyDayEarly()
+        val planned = scheduler.reschedule()
+        assertNotNull(planned)
+        assertEquals(earlyAlarm.toEpochMilli(), planned!!.triggerAt.toInstant().toEpochMilli())
+        val alarms = shadowOf(alarmManager).scheduledAlarms.toList()
+        assertEquals(1, alarms.size)
+        assertEquals(earlyAlarm.toEpochMilli(), alarms[0].triggerAtMs)
+        assertNotNull(alarms[0].showIntent)
+        assertEquals(earlyAlarm.toEpochMilli(), alarmManager.nextAlarmClock.triggerTime)
+    }
+
+    @Test
+    fun rescheduleReplacesPrevious() = runBlocking {
+        everyDayEarly()
+        scheduler.reschedule()
+        scheduler.reschedule()
+        assertEquals(listOf(earlyAlarm.toEpochMilli()), scheduledMillis())
+    }
+
+    @Test
+    fun bootReceiverReschedules() {
+        // The app graph uses the real clock; a snooze an hour away must be scheduled after BOOT_COMPLETED.
+        val graph = (context as ShiftWakeApp).graph
+        val snoozeAt = Instant.now().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.MILLIS)
+        graph.snoozes.set(snoozeAt, LocalDate.now(), LocalTime.of(5, 0), 1)
+        try {
+            val job = SystemEventsReceiver().handle(context, Intent(Intent.ACTION_BOOT_COMPLETED), null)
+            runBlocking { job.join() }
+            assertEquals(listOf(snoozeAt.toEpochMilli()), scheduledMillis())
+        } finally {
+            graph.snoozes.clear()
+        }
+    }
+
+    @Test
+    fun snoozeSurvivesReboot() {
+        everyDayEarly()
+        val snoozeAt = Instant.parse("2026-12-18T22:09:00Z")
+        snoozes.set(snoozeAt, LocalDate.of(2026, 12, 18), LocalTime.of(21, 0), 1)
+
+        // A fresh store/scheduler pair, as after a reboot, reading the persisted snooze.
+        val afterReboot = AlarmScheduler(context, repo, SnoozeStore(context), clock, zone)
+        runBlocking { afterReboot.reschedule() }
+
+        assertEquals(listOf(snoozeAt.toEpochMilli()), scheduledMillis())
+        val stored = SnoozeStore(context).get()!!
+        assertEquals(1, stored.snoozeCount)
+        assertEquals(LocalTime.of(21, 0), stored.shiftStart)
+        assertEquals(LocalDate.of(2026, 12, 18), stored.shiftDate)
+    }
+
+    @Test
+    fun snoozeEarlierThanNextWins() = runBlocking {
+        everyDayEarly()
+        val snoozeAt = Instant.parse("2026-12-19T01:00:00Z")
+        snoozes.set(snoozeAt, LocalDate.of(2026, 12, 18), LocalTime.of(21, 0), 2)
+        val planned = scheduler.reschedule()
+        assertEquals(listOf(snoozeAt.toEpochMilli()), scheduledMillis())
+        // The returned plan is still the next regular alarm (used for the notification).
+        assertEquals(earlyAlarm.toEpochMilli(), planned!!.triggerAt.toInstant().toEpochMilli())
+    }
+
+    @Test
+    fun laterSnoozeLosesToEarlierNextAlarm() = runBlocking {
+        everyDayEarly()
+        snoozes.set(Instant.parse("2026-12-19T06:00:00Z"), LocalDate.of(2026, 12, 19), LocalTime.of(5, 0), 1)
+        scheduler.reschedule()
+        assertEquals(listOf(earlyAlarm.toEpochMilli()), scheduledMillis())
+    }
+
+    @Test
+    fun pastSnoozeFiresImmediately() = runBlocking {
+        everyDayEarly()
+        snoozes.set(Instant.parse("2026-12-18T20:00:00Z"), LocalDate.of(2026, 12, 18), LocalTime.of(21, 0), 1)
+        scheduler.reschedule()
+        assertEquals(listOf(now.plusSeconds(5).toEpochMilli()), scheduledMillis())
+    }
+
+    @Test
+    fun nothingToScheduleCancels() = runBlocking {
+        everyDayEarly()
+        scheduler.reschedule()
+        assertEquals(1, scheduledMillis().size)
+        runBlocking { repo.setCycle(Cycle(LocalDate.of(2026, 12, 19), listOf(db.shiftTypes().getAll().first { it.name == "Off" }.id))) }
+        val planned = scheduler.reschedule()
+        assertNull(planned)
+        assertTrue(scheduledMillis().isEmpty())
+    }
+
+    @Test
+    fun fireIntentCarriesShiftIdentity() = runBlocking {
+        everyDayEarly()
+        scheduler.reschedule()
+        val shadowIntent = shadowOf(shadowOf(alarmManager).nextScheduledAlarm!!.operation)
+        val intent = shadowIntent.savedIntent
+        assertEquals(AlarmScheduler.ACTION_ALARM_FIRE, intent.action)
+        assertEquals(LocalDate.of(2026, 12, 19).toEpochDay(), intent.getLongExtra(AlarmScheduler.EXTRA_SHIFT_DATE, -1))
+        assertEquals(LocalTime.of(5, 0).toSecondOfDay(), intent.getIntExtra(AlarmScheduler.EXTRA_SHIFT_START_SECOND, -1))
+        assertEquals(0, intent.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_COUNT, -1))
+    }
+}
