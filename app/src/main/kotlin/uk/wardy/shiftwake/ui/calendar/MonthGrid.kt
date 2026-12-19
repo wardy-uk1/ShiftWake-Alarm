@@ -79,6 +79,7 @@ private fun RowScope.DayCellView(cell: DayCell, isSelected: Boolean, onDay: (jav
         append(cell.date.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)))
         if (cell.codes.isNotEmpty()) append(", ").append(cell.codes.joinToString(" "))
         if (cell.hasOverride) append(", changed")
+        if (cell.holiday) append(", holiday").also { cell.holidayName?.let { n -> append(' ').append(n) } }
         if (cell.skipped) append(", alarm skipped")
         if (cell.isToday) append(", today")
     }
@@ -91,6 +92,7 @@ private fun RowScope.DayCellView(cell: DayCell, isSelected: Boolean, onDay: (jav
         Modifier
             .weight(1f)
             .heightIn(min = 60.dp)
+            .background(if (cell.holiday) scheme.tertiaryContainer else Color.Transparent, RoundedCornerShape(8.dp))
             .border(border, RoundedCornerShape(8.dp))
             .clickable { onDay(cell.date) }
             .semantics(mergeDescendants = true) { contentDescription = desc }
@@ -106,6 +108,7 @@ private fun RowScope.DayCellView(cell: DayCell, isSelected: Boolean, onDay: (jav
                 color = scheme.onSurface,
             )
             if (cell.hasOverride) Box(Modifier.size(6.dp).background(scheme.primary, CircleShape))
+            if (cell.holiday) Text("H", style = MaterialTheme.typography.labelSmall, color = scheme.onTertiaryContainer)
             if (cell.skipped) Text("🔔", fontSize = 10.sp, textDecoration = TextDecoration.LineThrough)
         }
         cell.codes.forEachIndexed { i, code ->

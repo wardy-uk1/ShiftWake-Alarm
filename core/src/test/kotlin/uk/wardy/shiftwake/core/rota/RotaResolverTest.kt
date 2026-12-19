@@ -2,6 +2,7 @@ package uk.wardy.shiftwake.core.rota
 
 import uk.wardy.shiftwake.core.model.Cycle
 import uk.wardy.shiftwake.core.model.DayOverride
+import uk.wardy.shiftwake.core.model.Holiday
 import uk.wardy.shiftwake.core.model.OverrideKind
 import uk.wardy.shiftwake.core.model.ShiftType
 import uk.wardy.shiftwake.core.model.Source
@@ -185,5 +186,25 @@ class RotaResolverTest {
         assertNull(resolver(listOf(override(offDay, OverrideKind.LEAVE))).resolveDay(offDay).restType)
         assertNull(resolver(listOf(override(offDay, OverrideKind.OVERTIME, 1))).resolveDay(offDay).restType)
         assertNull(resolver(cycle = null).resolveDay(offDay).restType)
+    }
+
+    @Test
+    fun holidayCoversInclusiveRangeAndKeepsShift() {
+        val h = Holiday(7, LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 3), "Skiing")
+        val r = RotaResolver(types, cycle, emptyMap(), emptySet(), listOf(h))
+        assertNull(r.resolveDay(LocalDate.of(2026, 12, 1)).holiday)
+        assertEquals(h, r.resolveDay(LocalDate.of(2026, 12, 2)).holiday)
+        assertEquals(h, r.resolveDay(LocalDate.of(2026, 12, 3)).holiday)
+        assertNull(r.resolveDay(LocalDate.of(2026, 12, 4)).holiday)
+        assertEquals(listOf("E"), codes(r.resolveDay(LocalDate.of(2026, 12, 2))))
+    }
+
+    @Test
+    fun firstOverlappingHolidayWins() {
+        val a = Holiday(1, LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 5), "A")
+        val b = Holiday(2, LocalDate.of(2026, 12, 3), LocalDate.of(2026, 12, 6), "B")
+        val r = RotaResolver(types, cycle, emptyMap(), emptySet(), listOf(a, b))
+        assertEquals(a, r.resolveDay(LocalDate.of(2026, 12, 4)).holiday)
+        assertEquals(b, r.resolveDay(LocalDate.of(2026, 12, 6)).holiday)
     }
 }

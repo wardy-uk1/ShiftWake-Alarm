@@ -51,7 +51,7 @@ class ShiftWidget : GlanceAppWidget() {
             Log.i(TAG, "Database unavailable (locked?); widget uses the cached alarm only")
             null
         }
-        val state = widgetState(graph.scheduler.registered.value, resolver, graph.clock.instant().atZone(graph.zone), graph.zone)
+        val state = widgetState(graph.scheduler.registered.value, resolver, graph.clock.instant().atZone(graph.zone), graph.zone, graph.skipHolidays())
         provideContent { GlanceTheme { WidgetContent(state) } }
     }
 

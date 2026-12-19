@@ -24,8 +24,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import uk.wardy.shiftwake.core.model.Holiday
 import uk.wardy.shiftwake.core.model.OverrideKind
 import uk.wardy.shiftwake.core.model.ShiftType
+import uk.wardy.shiftwake.ui.holidays.holidayRange
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -38,15 +41,32 @@ private enum class Pick { CHANGE, OVERTIME }
 /** Compact and Medium screens: the day panel in a bottom sheet. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DaySheet(detail: DayDetail, types: List<ShiftType>, vm: CalendarViewModel, onDismiss: () -> Unit) {
+fun DaySheet(
+    detail: DayDetail,
+    types: List<ShiftType>,
+    vm: CalendarViewModel,
+    onDismiss: () -> Unit,
+    onEditHoliday: (Holiday) -> Unit = {},
+    onMarkHoliday: (LocalDate) -> Unit = {},
+) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        DayPanel(detail, types, vm, Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp))
+        DayPanel(
+            detail, types, vm, Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            onEditHoliday, onMarkHoliday,
+        )
     }
 }
 
 /** The day's shifts, where they came from, and the editing actions. Also the right-hand pane on Expanded. */
 @Composable
-fun DayPanel(detail: DayDetail, types: List<ShiftType>, vm: CalendarViewModel, modifier: Modifier = Modifier) {
+fun DayPanel(
+    detail: DayDetail,
+    types: List<ShiftType>,
+    vm: CalendarViewModel,
+    modifier: Modifier = Modifier,
+    onEditHoliday: (Holiday) -> Unit = {},
+    onMarkHoliday: (LocalDate) -> Unit = {},
+) {
     var pick by rememberSaveable(detail.date) { mutableStateOf<String?>(null) }
     val working = types.filter { it.isWorking }
     val date = detail.date
@@ -75,11 +95,25 @@ fun DayPanel(detail: DayDetail, types: List<ShiftType>, vm: CalendarViewModel, m
                 style = MaterialTheme.typography.bodyLarge,
             )
         }
+        detail.holiday?.let { h ->
+            Text(
+                "Holiday: ${h.name ?: "Holiday"} (${holidayRange(h)})",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.tertiary,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { onEditHoliday(h) }, modifier = Modifier.weight(1f)) { Text("Edit") }
+                OutlinedButton(onClick = { vm.deleteHoliday(h.id) }, modifier = Modifier.weight(1f)) { Text("Delete") }
+            }
+        }
         Text(detail.source, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (detail.skipped) Text("Alarm skipped", color = MaterialTheme.colorScheme.primary)
 
         when (val p = pick) {
-            null -> Actions(detail, vm, onChange = { pick = Pick.CHANGE.name }, onOvertime = { pick = Pick.OVERTIME.name })
+            null -> Actions(
+                detail, vm, onChange = { pick = Pick.CHANGE.name }, onOvertime = { pick = Pick.OVERTIME.name },
+                onMarkHoliday = { onMarkHoliday(date) },
+            )
             else -> {
                 Text(
                     if (p == Pick.CHANGE.name) "Change shift to" else "Add overtime shift",
@@ -101,7 +135,13 @@ fun DayPanel(detail: DayDetail, types: List<ShiftType>, vm: CalendarViewModel, m
 }
 
 @Composable
-private fun Actions(detail: DayDetail, vm: CalendarViewModel, onChange: () -> Unit, onOvertime: () -> Unit) {
+private fun Actions(
+    detail: DayDetail,
+    vm: CalendarViewModel,
+    onChange: () -> Unit,
+    onOvertime: () -> Unit,
+    onMarkHoliday: () -> Unit,
+) {
     val date = detail.date
     Button(onClick = onChange, modifier = Modifier.fillMaxWidth()) { Text("Change shift") }
     OutlinedButton(onClick = onOvertime, modifier = Modifier.fillMaxWidth()) { Text("Add overtime") }
@@ -110,6 +150,9 @@ private fun Actions(detail: DayDetail, vm: CalendarViewModel, onChange: () -> Un
         OutlinedButton(onClick = { vm.markSick(date) }, modifier = Modifier.weight(1f)) { Text("Mark sick") }
     }
     OutlinedButton(onClick = { vm.markOff(date) }, modifier = Modifier.fillMaxWidth()) { Text("Mark day off") }
+    if (detail.holiday == null) {
+        OutlinedButton(onClick = onMarkHoliday, modifier = Modifier.fillMaxWidth()) { Text("Mark holiday…") }
+    }
     if (detail.shifts.isNotEmpty() || detail.skipped) {
         OutlinedButton(onClick = { vm.toggleSkip(date) }, modifier = Modifier.fillMaxWidth()) {
             Text(if (detail.skipped) "Unskip alarm" else "Skip alarm")

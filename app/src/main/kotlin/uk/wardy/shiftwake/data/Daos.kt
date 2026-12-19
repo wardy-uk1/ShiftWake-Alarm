@@ -72,3 +72,15 @@ interface SkipDao {
     @Query("DELETE FROM skip WHERE date = :date")
     suspend fun remove(date: LocalDate)
 }
+
+@Dao
+interface HolidayDao {
+    @Query("SELECT * FROM holidays ORDER BY start, id")
+    fun observeAll(): Flow<List<HolidayEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(h: HolidayEntity): Long
+
+    @Query("DELETE FROM holidays WHERE id = :id")
+    suspend fun delete(id: Long)
+}

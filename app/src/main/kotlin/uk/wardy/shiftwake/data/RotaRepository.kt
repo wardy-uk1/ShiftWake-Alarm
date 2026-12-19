@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import uk.wardy.shiftwake.core.model.Cycle
 import uk.wardy.shiftwake.core.model.DayOverride
+import uk.wardy.shiftwake.core.model.Holiday
 import uk.wardy.shiftwake.core.model.OverrideKind
 import uk.wardy.shiftwake.core.model.ShiftType
 import uk.wardy.shiftwake.core.rota.RotaResolver
@@ -25,12 +26,15 @@ class RotaRepository(private val db: ShiftWakeDb) {
         db.cycle().observe(),
         db.overrides().observeAll(),
         db.skips().observeAll(),
-    ) { types, cycle, overrides, skips -> buildResolver(types, cycle, overrides, skips) }
+        db.holidays().observeAll(),
+    ) { types, cycle, overrides, skips, holidays -> buildResolver(types, cycle, overrides, skips, holidays) }
 
     fun observeShiftTypes(): Flow<List<ShiftType>> =
         db.shiftTypes().observeAll().map { list -> list.map { it.toModel() } }
 
     fun observeOverrides(): Flow<List<DayOverride>> = db.overrides().observeAll().map { list -> list.map { it.toModel() } }
+
+    fun observeHolidays(): Flow<List<Holiday>> = db.holidays().observeAll().map { list -> list.map { it.toModel() } }
 
     suspend fun currentCycle(): Cycle? = db.cycle().get()?.toModel()
 
@@ -41,11 +45,13 @@ class RotaRepository(private val db: ShiftWakeDb) {
         cycle: CycleEntity?,
         overrides: List<OverrideEntity>,
         skips: List<SkipEntity>,
+        holidays: List<HolidayEntity>,
     ) = RotaResolver(
         types = types.associate { it.id to it.toModel() },
         cycle = cycle?.toModel(),
         overrides = overrides.map { it.toModel() }.groupBy { it.date },
         skips = skips.map { it.date }.toSet(),
+        holidays = holidays.map { it.toModel() },
     )
 
     suspend fun upsertShiftType(t: ShiftType): Long {
@@ -87,6 +93,19 @@ class RotaRepository(private val db: ShiftWakeDb) {
 
     suspend fun setSkip(date: LocalDate, skipped: Boolean) {
         if (skipped) db.skips().add(SkipEntity(date)) else db.skips().remove(date)
+        _changes.tryEmit(Unit)
+    }
+
+    /** Inserts (id 0) or replaces a holiday and returns its id. Throws [IllegalArgumentException] if start is after end. */
+    suspend fun upsertHoliday(h: Holiday): Long {
+        require(!h.start.isAfter(h.end)) { "Holiday starts after it ends: $h" }
+        val id = db.holidays().upsert(h.toEntity())
+        _changes.tryEmit(Unit)
+        return id
+    }
+
+    suspend fun deleteHoliday(id: Long) {
+        db.holidays().delete(id)
         _changes.tryEmit(Unit)
     }
 

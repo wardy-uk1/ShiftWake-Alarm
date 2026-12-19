@@ -27,6 +27,9 @@ import uk.wardy.shiftwake.widget.WidgetUpdater
 import java.time.Clock
 import java.time.ZoneId
 
+/** The "settings" preference for no alarms on holiday days. */
+const val PREF_SKIP_HOLIDAYS = "skip_alarms_on_holidays"
+
 /** Manual dependency graph; one instance is held by [ShiftWakeApp]. */
 class AppGraph(
     private val context: Context,
@@ -37,6 +40,19 @@ class AppGraph(
     val repository: RotaRepository by lazy { RotaRepository(db) }
     /** Plain (credential-protected) prefs; the UI only runs after unlock. Holds the `onboarded` flag. */
     val settings: SharedPreferences by lazy { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    /** The "No alarms on holidays" setting (default on; on if the prefs cannot be read yet). */
+    fun skipHolidays(): Boolean = try {
+        settings.getBoolean(PREF_SKIP_HOLIDAYS, true)
+    } catch (e: Exception) {
+        true
+    }
+
+    /** Saves the "No alarms on holidays" setting and re-plans the alarm (and widget) straight away. */
+    fun setSkipHolidays(value: Boolean): Job {
+        settings.edit().putBoolean(PREF_SKIP_HOLIDAYS, value).apply()
+        return requestReschedule()
+    }
+
     val importSources: ImportSources by lazy { ImportSources(context) }
     val columnMaps: ColumnMapStore by lazy {
         DataStoreColumnMaps(PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("import_columns") })
@@ -45,7 +61,7 @@ class AppGraph(
     val snoozes: SnoozeStore by lazy { SnoozeStore(context) }
     val widgetUpdater: WidgetUpdater by lazy { GlanceWidgetUpdater(context) }
     val scheduler: AlarmScheduler by lazy {
-        AlarmScheduler(context, repository, snoozes, clock, zone, NextAlarmNotifier(context, zone), widget = widgetUpdater)
+        AlarmScheduler(context, repository, snoozes, clock, zone, NextAlarmNotifier(context, zone), widget = widgetUpdater, skipHolidays = ::skipHolidays)
     }
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

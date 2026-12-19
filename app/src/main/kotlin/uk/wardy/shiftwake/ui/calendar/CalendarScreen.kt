@@ -3,6 +3,8 @@ package uk.wardy.shiftwake.ui.calendar
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +22,9 @@ import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -28,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import uk.wardy.shiftwake.ui.AdaptiveColumn
+import uk.wardy.shiftwake.ui.holidays.HolidayEditorDialog
 import uk.wardy.shiftwake.ui.permissions.Perm
 import uk.wardy.shiftwake.ui.permissions.PermissionsBanner
 import uk.wardy.shiftwake.ui.windowWidthClass
@@ -41,6 +47,7 @@ private const val SWIPE_THRESHOLD_PX = 100f
  * The main screen. Expanded width is two-pane (month grid left, day panel right); Compact and Medium show
  * the day in a bottom sheet. All state lives in [vm], so rotation keeps the month and the open day.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CalendarScreen(
     vm: CalendarViewModel,
@@ -54,11 +61,17 @@ fun CalendarScreen(
     val selected by vm.selected.collectAsState()
     val panel by vm.panel.collectAsState()
     val types by vm.types.collectAsState()
+    val holidays by vm.holidays.collectAsState()
+    // "new:<epochDay>" for a new holiday starting that day, "edit:<id>" for an existing one; survives rotation.
+    var editor by rememberSaveable { mutableStateOf<String?>(null) }
+    val onMarkHoliday: (java.time.LocalDate) -> Unit = { editor = "new:${it.toEpochDay()}" }
+    val onEditHoliday: (uk.wardy.shiftwake.core.model.Holiday) -> Unit = { editor = "edit:${it.id}" }
     val expanded = windowWidthClass() == WindowWidthSizeClass.Expanded
 
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         PermissionsBanner(missing = missing, onFix = onFix)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { onMarkHoliday(selected ?: vm.today) }) { Text("Add holiday") }
             TextButton(onClick = onImport) { Text("Import roster") }
             TextButton(onClick = onSettings) { Text("Settings") }
         }
@@ -67,12 +80,26 @@ fun CalendarScreen(
                 Column(Modifier.weight(3f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     MonthPane(vm, month, header, selected ?: vm.today)
                 }
-                DayPanel(panel, types, vm, Modifier.weight(2f).padding(bottom = 16.dp))
+                DayPanel(panel, types, vm, Modifier.weight(2f).padding(bottom = 16.dp), onEditHoliday, onMarkHoliday)
             }
         } else {
             AdaptiveColumn(scroll = true) { MonthPane(vm, month, header, selected) }
             // The panel flow can lag the tap by a frame; wait until it describes the tapped day.
-            if (selected != null && panel.date == selected) DaySheet(panel, types, vm, onDismiss = { vm.select(null) })
+            if (selected != null && panel.date == selected) DaySheet(panel, types, vm, onDismiss = { vm.select(null) }, onEditHoliday = onEditHoliday, onMarkHoliday = onMarkHoliday)
+        }
+    }
+
+    editor?.let { key ->
+        val kind = key.substringBefore(':')
+        val arg = key.substringAfter(':').toLong()
+        val existing = if (kind == "edit") holidays.firstOrNull { it.id == arg } else null
+        if (kind == "new" || existing != null) {
+            HolidayEditorDialog(
+                initial = existing,
+                defaultDate = if (kind == "new") java.time.LocalDate.ofEpochDay(arg) else vm.today,
+                onSave = { vm.saveHoliday(it); editor = null },
+                onDismiss = { editor = null },
+            )
         }
     }
 }

@@ -2,6 +2,7 @@ package uk.wardy.shiftwake.core.rota
 
 import uk.wardy.shiftwake.core.model.Cycle
 import uk.wardy.shiftwake.core.model.DayOverride
+import uk.wardy.shiftwake.core.model.Holiday
 import uk.wardy.shiftwake.core.model.OverrideKind
 import uk.wardy.shiftwake.core.model.ResolvedDay
 import uk.wardy.shiftwake.core.model.ResolvedShift
@@ -20,6 +21,7 @@ class RotaResolver(
     private val cycle: Cycle?,
     private val overrides: Map<LocalDate, List<DayOverride>>,
     private val skips: Set<LocalDate>,
+    private val holidays: List<Holiday> = emptyList(),
 ) {
     fun resolveDay(date: LocalDate): ResolvedDay {
         val dayOverrides = overrides[date].orEmpty()
@@ -46,6 +48,7 @@ class RotaResolver(
             fromOverride = dayOverrides.isNotEmpty(),
             alarmSkipped = date in skips,
             restType = restType,
+            holiday = holidays.firstOrNull { date in it },
         )
     }
 

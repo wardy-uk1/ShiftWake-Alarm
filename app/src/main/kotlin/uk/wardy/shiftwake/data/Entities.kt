@@ -5,6 +5,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import uk.wardy.shiftwake.core.model.Cycle
 import uk.wardy.shiftwake.core.model.DayOverride
+import uk.wardy.shiftwake.core.model.Holiday
 import uk.wardy.shiftwake.core.model.OverrideKind
 import uk.wardy.shiftwake.core.model.ShiftType
 import uk.wardy.shiftwake.core.model.Source
@@ -77,3 +78,16 @@ fun DayOverride.toEntity() = OverrideEntity(
 
 @Entity(tableName = "skip")
 data class SkipEntity(@PrimaryKey val date: LocalDate)
+
+/** An inclusive holiday range; dates are stored as epoch days through [Converters]. */
+@Entity(tableName = "holidays")
+data class HolidayEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val start: LocalDate,
+    val end: LocalDate,
+    val name: String?,
+) {
+    fun toModel() = Holiday(id, start, end, name)
+}
+
+fun Holiday.toEntity() = HolidayEntity(id, start, end, name)

@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import uk.wardy.shiftwake.AppGraph
 import uk.wardy.shiftwake.alarm.CachedAlarm
 import uk.wardy.shiftwake.core.model.DayOverride
+import uk.wardy.shiftwake.core.model.Holiday
 import uk.wardy.shiftwake.core.model.OverrideKind
 import uk.wardy.shiftwake.core.model.ShiftType
 import uk.wardy.shiftwake.core.model.Source
@@ -42,6 +43,8 @@ data class DayCell(
     val hasOverride: Boolean,
     val skipped: Boolean,
     val inMonth: Boolean,
+    val holiday: Boolean = false,
+    val holidayName: String? = null,
 )
 
 /** The visible month as whole Monday-to-Sunday weeks. */
@@ -71,6 +74,7 @@ data class DayDetail(
     val skipped: Boolean,
     /** True for a day off that comes from the cycle itself. */
     val cycleRest: Boolean,
+    val holiday: Holiday? = null,
 )
 
 private const val RANGE_MONTHS = 24L
@@ -106,6 +110,9 @@ class CalendarViewModel(
     val selected: StateFlow<LocalDate?> = _selected.asStateFlow()
 
     val types: StateFlow<List<ShiftType>> = repo.observeShiftTypes()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val holidays: StateFlow<List<Holiday>> = repo.observeHolidays()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val month: StateFlow<MonthUi> = combine(
@@ -158,6 +165,14 @@ class CalendarViewModel(
         }
     }
 
+    fun saveHoliday(h: Holiday) {
+        viewModelScope.launch { repo.upsertHoliday(h) }
+    }
+
+    fun deleteHoliday(id: Long) {
+        viewModelScope.launch { repo.deleteHoliday(id) }
+    }
+
     fun resetToCycle(date: LocalDate) {
         viewModelScope.launch { repo.clearOverrides(date) }
     }
@@ -198,6 +213,7 @@ class CalendarViewModel(
                 date = d, codes = codes, colors = colors, isToday = d == today,
                 hasOverride = r?.fromOverride == true, skipped = r?.alarmSkipped == true,
                 inMonth = YearMonth.from(d) == ym,
+                holiday = r?.holiday != null, holidayName = r?.holiday?.name,
             )
         }.toList()
         return MonthUi(ym, days, canGoPrev = ym > first, canGoNext = ym < last)
@@ -219,6 +235,7 @@ class CalendarViewModel(
             overridden = r?.fromOverride == true,
             skipped = r?.alarmSkipped == true,
             cycleRest = r?.restType != null,
+            holiday = r?.holiday,
         )
     }
 

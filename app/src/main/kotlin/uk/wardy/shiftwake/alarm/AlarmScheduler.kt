@@ -35,6 +35,8 @@ class AlarmScheduler(
     private val notifier: NextAlarmNotifier? = null,
     private val cache: PlannedCache = PlannedCache(context),
     private val widget: WidgetUpdater = WidgetUpdater.None,
+    /** Whether holiday days have no alarms; read on every reschedule. Must be cheap and safe before unlock. */
+    private val skipHolidays: () -> Boolean = { true },
 ) {
     private val mutex = Mutex()
     // Seeded from the cache (unfired entries only) so a cold start shows the last registered alarm.
@@ -60,7 +62,12 @@ class AlarmScheduler(
     suspend fun reschedule(): CachedAlarm? = mutex.withLock {
         val now = clock.instant()
         val resolver = repo.currentResolver()
-        val planned = nextAlarm(resolver, now.atZone(zone), zone)
+        val skip = try {
+            skipHolidays()
+        } catch (e: Exception) {
+            true // prefs unreadable (before first unlock): the safe default
+        }
+        val planned = nextAlarm(resolver, now.atZone(zone), zone, skipHolidays = skip)
         val soon = now.plusSeconds(MISSED_SNOOZE_DELAY_SECONDS)
 
         val candidates = buildList {

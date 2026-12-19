@@ -31,6 +31,9 @@ import androidx.navigation.compose.rememberNavController
 import uk.wardy.shiftwake.AppGraph
 import uk.wardy.shiftwake.ui.calendar.CalendarScreen
 import uk.wardy.shiftwake.ui.calendar.CalendarViewModel
+import uk.wardy.shiftwake.ui.holidays.HolidaysScreen
+import uk.wardy.shiftwake.ui.holidays.HolidaysViewModel
+import uk.wardy.shiftwake.ui.settings.SkipHolidaysSwitch
 import uk.wardy.shiftwake.ui.importer.ImportScreen
 import uk.wardy.shiftwake.ui.importer.ImportViewModel
 import uk.wardy.shiftwake.ui.onboarding.CycleBuilderScreen
@@ -50,6 +53,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val SETTINGS_SHIFT_TYPES = "settings/shiftTypes"
     const val SETTINGS_CYCLE = "settings/cycle"
+    const val SETTINGS_HOLIDAYS = "settings/holidays"
 }
 
 @Composable
@@ -86,8 +90,15 @@ fun ShiftWakeNavHost(graph: AppGraph, modifier: Modifier = Modifier, nav: NavHos
                 RosterNameField(graph.settings)
                 Button(onClick = { nav.navigate(Routes.SETTINGS_SHIFT_TYPES) }, modifier = Modifier.fillMaxWidth()) { Text("Shift types") }
                 Button(onClick = { nav.navigate(Routes.SETTINGS_CYCLE) }, modifier = Modifier.fillMaxWidth()) { Text("Cycle") }
+                var skipHolidays by remember { mutableStateOf(graph.skipHolidays()) }
+                SkipHolidaysSwitch(skipHolidays) { skipHolidays = it; graph.setSkipHolidays(it) }
+                Button(onClick = { nav.navigate(Routes.SETTINGS_HOLIDAYS) }, modifier = Modifier.fillMaxWidth()) { Text("Holidays") }
                 Button(onClick = { nav.navigate(Routes.PERMISSIONS) }, modifier = Modifier.fillMaxWidth()) { Text("Permissions") }
             }
+        }
+        composable(Routes.SETTINGS_HOLIDAYS) {
+            val holidaysVm: HolidaysViewModel = viewModel(factory = HolidaysViewModel.factory(graph))
+            HolidaysScreen(holidaysVm, onBack = back)
         }
         composable(Routes.SETTINGS_SHIFT_TYPES) { ShiftTypesScreen(vm, onBack = back) }
         composable(Routes.SETTINGS_CYCLE) {

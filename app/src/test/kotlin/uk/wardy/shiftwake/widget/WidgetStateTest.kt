@@ -5,6 +5,7 @@ import org.junit.Test
 import uk.wardy.shiftwake.alarm.CachedAlarm
 import uk.wardy.shiftwake.core.model.Cycle
 import uk.wardy.shiftwake.core.model.DayOverride
+import uk.wardy.shiftwake.core.model.Holiday
 import uk.wardy.shiftwake.core.model.OverrideKind
 import uk.wardy.shiftwake.core.model.ShiftType
 import uk.wardy.shiftwake.core.model.Source
@@ -98,5 +99,15 @@ class WidgetStateTest {
     fun alarmTimeIsLocalInSummer() {
         val summer = CachedAlarm(Instant.parse("2026-07-01T03:00:00Z"), LocalDate.of(2026, 7, 1), LocalTime.of(5, 0), 0, "Early")
         assertEquals("04:00", widgetState(summer, null, at("2026-06-30T20:00:00Z"), zone).alarmTime)
+    }
+
+    @Test
+    fun widgetTomorrowHoliday() {
+        val h = Holiday(1, anchor.plusDays(1), anchor.plusDays(3), "Skiing")
+        val r = RotaResolver(types, Cycle(anchor, listOf(1)), emptyMap(), emptySet(), listOf(h))
+        val now = at("2026-12-18T03:00:00Z")
+        assertEquals("Tomorrow: Holiday", widgetState(null, r, now, zone).tomorrowLine)
+        // With the setting off the shift shows as usual.
+        assertEquals("Tomorrow: Early", widgetState(null, r, now, zone, skipHolidays = false).tomorrowLine)
     }
 }

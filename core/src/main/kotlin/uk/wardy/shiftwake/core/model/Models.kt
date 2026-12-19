@@ -56,6 +56,11 @@ data class ResolvedShift(
     val isOvertime: Boolean,
 )
 
+/** An inclusive range of holiday dates (start <= end). */
+data class Holiday(val id: Long, val start: LocalDate, val end: LocalDate, val name: String?) {
+    operator fun contains(date: LocalDate): Boolean = !date.isBefore(start) && !date.isAfter(end)
+}
+
 data class ResolvedDay(
     val date: LocalDate,
     val shifts: List<ResolvedShift>,
@@ -65,4 +70,6 @@ data class ResolvedDay(
     val alarmSkipped: Boolean,
     /** The non-working cycle-slot type (e.g. Off) when the day has no working shift and no replacing override. */
     val restType: ShiftType? = null,
+    /** The first holiday covering this date; the underlying shift is still resolved and shown. */
+    val holiday: Holiday? = null,
 )

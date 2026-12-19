@@ -21,6 +21,7 @@ import org.robolectric.annotation.Config
 import uk.wardy.shiftwake.ShiftWakeApp
 import uk.wardy.shiftwake.TestShiftWakeApp
 import uk.wardy.shiftwake.core.model.Cycle
+import uk.wardy.shiftwake.core.model.Holiday
 import uk.wardy.shiftwake.data.RotaRepository
 import uk.wardy.shiftwake.data.ShiftWakeDb
 import java.time.Clock
@@ -332,5 +333,19 @@ class AlarmSchedulerTest {
                 assertEquals(it, soon, scheduledMillis())
             }
         assertEquals(now.minusSeconds(3600), cache.load()!!.originalTriggerAt)
+    }
+
+    @Test
+    fun holidaySkippedOnlyWhenSettingOn() = runBlocking {
+        everyDayEarly()
+        // The 19th is a holiday; the next Early alarm is then the 20th at 04:00.
+        repo.upsertHoliday(Holiday(0, LocalDate.of(2026, 12, 19), LocalDate.of(2026, 12, 19), null))
+        val skipping = AlarmScheduler(context, repo, snoozes, clock, zone, null, cache, skipHolidays = { true })
+        assertEquals(earlyAlarm.plusSeconds(86400), skipping.reschedule()!!.triggerAt)
+        val ringing = AlarmScheduler(context, repo, snoozes, clock, zone, null, cache, skipHolidays = { false })
+        assertEquals(earlyAlarm, ringing.reschedule()!!.triggerAt)
+        // Unreadable preferences (before first unlock) fall back to skipping.
+        val locked = AlarmScheduler(context, repo, snoozes, clock, zone, null, cache, skipHolidays = { error("locked") })
+        assertEquals(earlyAlarm.plusSeconds(86400), locked.reschedule()!!.triggerAt)
     }
 }

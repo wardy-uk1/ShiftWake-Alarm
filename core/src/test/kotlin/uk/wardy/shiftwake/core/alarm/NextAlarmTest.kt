@@ -2,6 +2,7 @@ package uk.wardy.shiftwake.core.alarm
 
 import uk.wardy.shiftwake.core.model.Cycle
 import uk.wardy.shiftwake.core.model.DayOverride
+import uk.wardy.shiftwake.core.model.Holiday
 import uk.wardy.shiftwake.core.model.OverrideKind
 import uk.wardy.shiftwake.core.model.ShiftType
 import uk.wardy.shiftwake.core.model.Source
@@ -38,7 +39,11 @@ class NextAlarmTest {
         anchor: LocalDate,
         overrides: List<DayOverride> = emptyList(),
         skips: Set<LocalDate> = emptySet(),
-    ) = RotaResolver(allTypes, Cycle(anchor, pattern), overrides.groupBy { it.date }, skips)
+        holidays: List<Holiday> = emptyList(),
+    ) = RotaResolver(allTypes, Cycle(anchor, pattern), overrides.groupBy { it.date }, skips, holidays)
+
+    private fun holiday(id: Long, start: String, end: String) =
+        Holiday(id, LocalDate.parse(start), LocalDate.parse(end), null)
 
     private fun at(s: String) = ZonedDateTime.parse("$s[Europe/London]")
 
@@ -95,5 +100,39 @@ class NextAlarmTest {
     fun noShiftsWithinHorizon() {
         val r = RotaResolver(allTypes, null, emptyMap(), emptySet())
         assertNull(nextAlarm(r, at("2026-12-18T20:00:00Z"), zone))
+    }
+
+    @Test
+    fun holidayDayHasNoAlarmWhenSkipping() {
+        val r = resolver(listOf(1), LocalDate.of(2026, 12, 1), holidays = listOf(holiday(1, "2026-12-19", "2026-12-20")))
+        val a = assertNotNull(nextAlarm(r, at("2026-12-18T20:00:00Z"), zone))
+        assertEquals(at("2026-12-21T04:00:00Z"), a.triggerAt)
+    }
+
+    @Test
+    fun holidayDayRingsWhenNotSkipping() {
+        val r = resolver(listOf(1), LocalDate.of(2026, 12, 1), holidays = listOf(holiday(1, "2026-12-19", "2026-12-20")))
+        val a = assertNotNull(nextAlarm(r, at("2026-12-18T20:00:00Z"), zone, skipHolidays = false))
+        assertEquals(at("2026-12-19T04:00:00Z"), a.triggerAt)
+    }
+
+    @Test
+    fun overlappingHolidays() {
+        val r = resolver(
+            listOf(1), LocalDate.of(2026, 12, 1),
+            holidays = listOf(holiday(1, "2026-12-19", "2026-12-21"), holiday(2, "2026-12-20", "2026-12-23")),
+        )
+        val a = assertNotNull(nextAlarm(r, at("2026-12-18T20:00:00Z"), zone))
+        assertEquals(at("2026-12-24T04:00:00Z"), a.triggerAt)
+    }
+
+    @Test
+    fun nightShiftStartingOnLastHolidayDay() {
+        // Night starts 22:00 with a 120 min offset; the 19th is the last holiday day, so its night is skipped
+        // and the night starting on the 20th rings.
+        val r = resolver(listOf(3), LocalDate.of(2026, 12, 1), holidays = listOf(holiday(1, "2026-12-17", "2026-12-19")))
+        val a = assertNotNull(nextAlarm(r, at("2026-12-18T00:00:00Z"), zone))
+        assertEquals(at("2026-12-20T20:00:00Z"), a.triggerAt)
+        assertEquals(LocalDate.of(2026, 12, 20), a.shift.date)
     }
 }
