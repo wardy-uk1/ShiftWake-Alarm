@@ -114,6 +114,7 @@ data class SettingsDto(
     @SerialName("pay_overtime_multiplier") val payOvertimeMultiplier: String? = null,
     @SerialName("pay_overtime_pence") val payOvertimePence: Long? = null,
     @SerialName("clock_backup_enabled") val clockBackupEnabled: Boolean? = null,
+    @SerialName("update_auto_check") val updateAutoCheck: Boolean? = null,
     val onboarded: Boolean? = null,
 )
 

@@ -44,3 +44,15 @@
 -keep class uk.wardy.shiftwake.alarm.** { *; }
 -keep class uk.wardy.shiftwake.ring.** { *; }
 -keep class uk.wardy.shiftwake.backup.*Receiver { *; }
+
+# Updates: the release JSON models (kotlinx.serialization) and the WorkManager worker, created by class name.
+-keepclassmembers class uk.wardy.shiftwake.core.update.** {
+    *** Companion;
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class uk.wardy.shiftwake.core.update.**$$serializer { *; }
+-keepclasseswithmembers class uk.wardy.shiftwake.core.update.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class uk.wardy.shiftwake.update.UpdateWorker { *; }
+-keep class uk.wardy.shiftwake.update.InstallResultReceiver { *; }

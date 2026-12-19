@@ -1,0 +1,19 @@
+# Every permission the built APK may declare. CI fails if the APK's list differs from this file,
+# so a new permission (for example one added by a library) has to be reviewed and added here on purpose.
+# INTERNET is used only to check GitHub for updates and download the new APK.
+# REQUEST_INSTALL_PACKAGES lets ShiftWake install that downloaded update.
+android.permission.ACCESS_NETWORK_STATE
+android.permission.FOREGROUND_SERVICE
+android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK
+android.permission.INTERNET
+android.permission.POST_NOTIFICATIONS
+android.permission.RECEIVE_BOOT_COMPLETED
+android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+android.permission.REQUEST_INSTALL_PACKAGES
+android.permission.SCHEDULE_EXACT_ALARM
+android.permission.USE_EXACT_ALARM
+android.permission.USE_FULL_SCREEN_INTENT
+android.permission.VIBRATE
+android.permission.WAKE_LOCK
+com.android.alarm.permission.SET_ALARM
+uk.wardy.shiftwake.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION

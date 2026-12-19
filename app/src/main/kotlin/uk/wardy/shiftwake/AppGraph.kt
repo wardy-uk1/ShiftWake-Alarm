@@ -34,9 +34,18 @@ import uk.wardy.shiftwake.data.ShiftWakeDb
 import uk.wardy.shiftwake.ui.onboarding.SoundStore
 import uk.wardy.shiftwake.ui.pay.PayPrefs
 import uk.wardy.shiftwake.ui.theme.ThemeMode
+import uk.wardy.shiftwake.update.Downloader
+import uk.wardy.shiftwake.update.HttpGet
+import uk.wardy.shiftwake.update.UpdateChecker
+import uk.wardy.shiftwake.update.UpdateManager
+import uk.wardy.shiftwake.update.UpdateNotifier
+import uk.wardy.shiftwake.update.UpdateScheduler
+import uk.wardy.shiftwake.update.UpdateStore
+import uk.wardy.shiftwake.update.UrlConnectionHttpGet
 import uk.wardy.shiftwake.widget.GlanceWidgetUpdater
 import uk.wardy.shiftwake.widget.MidnightReceiver
 import uk.wardy.shiftwake.widget.WidgetUpdater
+import java.io.File
 import java.time.Clock
 import java.time.ZoneId
 
@@ -129,7 +138,25 @@ class AppGraph(
         BackupRestorer(db, sounds, settings, clockBackupStore, afterRestore = {
             requestReschedule().join()
             clockBackup.syncForeground()
+            updateScheduler.sync(updateStore.autoCheck)
         })
+    }
+
+    // Updates: GitHub is the only thing the app ever talks to (see update/).
+    val updateStore: UpdateStore by lazy { UpdateStore(settings) }
+    /** The network for update checks; tests replace it. */
+    @Volatile
+    var updateHttp: HttpGet = UrlConnectionHttpGet
+    val updates: UpdateManager by lazy {
+        UpdateManager(updateStore, UpdateChecker({ url, headers -> updateHttp.get(url, headers) }, BuildConfig.VERSION_NAME), UpdateNotifier(context), clock)
+    }
+    val updateScheduler: UpdateScheduler by lazy { UpdateScheduler(context) }
+    val updatesDir: File get() = File(context.cacheDir, "updates")
+
+    /** Saves the "Check automatically once a day" setting and queues or cancels the daily check. */
+    fun setUpdateAutoCheck(value: Boolean) {
+        updateStore.autoCheck = value
+        updateScheduler.sync(value)
     }
 
     private fun appVersionName(): String = try {
@@ -160,6 +187,18 @@ class AppGraph(
         requestReschedule()
         appScope.launch { repository.changes.collect { requestReschedule() } }
         appScope.launch { sweepSounds() }
+        appScope.launch(Dispatchers.IO) { startUpdates() }
+    }
+
+    /** Clears old downloaded APKs and queues the daily update check (skipped before first unlock). */
+    private fun startUpdates() {
+        if (!userUnlocked()) return
+        try {
+            Downloader.cleanOld(updatesDir)
+            updateScheduler.sync(updateStore.autoCheck)
+        } catch (e: Exception) {
+            Log.w(TAG, "Update start-up skipped", e)
+        }
     }
 
     /**

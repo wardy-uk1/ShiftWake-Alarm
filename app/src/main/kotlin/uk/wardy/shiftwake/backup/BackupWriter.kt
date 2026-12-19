@@ -21,6 +21,7 @@ import uk.wardy.shiftwake.ui.pay.PREF_PAY_HOURLY_PENCE
 import uk.wardy.shiftwake.ui.pay.PREF_PAY_OVERTIME_MODE
 import uk.wardy.shiftwake.ui.pay.PREF_PAY_OVERTIME_MULTIPLIER
 import uk.wardy.shiftwake.ui.pay.PREF_PAY_OVERTIME_PENCE
+import uk.wardy.shiftwake.update.PREF_UPDATE_AUTO_CHECK
 import java.io.OutputStream
 import java.time.Clock
 import java.time.LocalDate
@@ -136,6 +137,7 @@ class BackupWriter(
             payOvertimeMultiplier = all[PREF_PAY_OVERTIME_MULTIPLIER] as? String,
             payOvertimePence = all[PREF_PAY_OVERTIME_PENCE] as? Long,
             clockBackupEnabled = clockBackup.enabled,
+            updateAutoCheck = all[PREF_UPDATE_AUTO_CHECK] as? Boolean,
             onboarded = all[PREF_ONBOARDED] as? Boolean,
         )
     }

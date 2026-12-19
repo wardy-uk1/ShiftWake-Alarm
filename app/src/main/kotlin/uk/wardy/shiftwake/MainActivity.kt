@@ -11,6 +11,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import android.content.Intent
+import uk.wardy.shiftwake.update.UpdateNotifier
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -26,9 +31,14 @@ private const val LIGHT_NAV_SCRIM = 0xE6FFFFFF.toInt()
 private const val DARK_NAV_SCRIM = 0x801B1B1B.toInt()
 
 class MainActivity : ComponentActivity() {
+    /** True after a tap on the "update available" notification, until the nav host has opened the Update screen. */
+    private var openUpdate by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val graph = (application as ShiftWakeApp).graph
+        // Not after a rotation: the screen was already opened then.
+        openUpdate = savedInstanceState == null && intent.getBooleanExtra(UpdateNotifier.EXTRA_OPEN_UPDATE, false)
         // Before the first frame, with the stored mode, so the bars match from the start.
         edgeToEdge(graph.themeMode())
         // While visible, keep the Clock-app backup in line with the registered alarm (now and after every change).
@@ -50,9 +60,17 @@ class MainActivity : ComponentActivity() {
                 onDispose { }
             }
             ShiftWakeTheme(mode) {
-                Surface(Modifier.fillMaxSize()) { ShiftWakeNavHost(graph) }
+                Surface(Modifier.fillMaxSize()) {
+                    ShiftWakeNavHost(graph, openUpdate = openUpdate, onOpenUpdateHandled = { openUpdate = false })
+                }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(UpdateNotifier.EXTRA_OPEN_UPDATE, false)) openUpdate = true
     }
 
     /** Edge to edge with bar icons that contrast with the effective theme: dark icons on light, light icons on dark. */

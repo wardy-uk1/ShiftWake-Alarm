@@ -2,7 +2,7 @@
 
 # ShiftWake Alarm
 
-My Shift Planner with reliable alarms. ShiftWake Alarm is an Android app that knows your shift rota and sets the right alarm for each shift automatically. Fully offline: the app has no internet permission.
+My Shift Planner with reliable alarms. ShiftWake Alarm is an Android app that knows your shift rota and sets the right alarm for each shift automatically. Works fully offline; the only time it goes online is to check GitHub for new versions of itself.
 
 ## Features
 
@@ -38,14 +38,20 @@ Releases are signed with the ShiftWake release key, so each new release installs
 | Battery optimisation exemption (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) | Stops the system delaying or killing the alarm. |
 | Run at boot (`RECEIVE_BOOT_COMPLETED`) | Restores the next alarm (and any snooze) after a reboot, even before first unlock. |
 | Foreground service, wake lock, vibrate | Play the alarm sound and vibration reliably. |
-| Network state (`ACCESS_NETWORK_STATE`) | Added by a library. It only reads connection status and gives no internet access. |
+| Internet (`INTERNET`) | Used only to check GitHub for updates and download the new APK. Nothing about you or your rota is sent. |
+| Install packages (`REQUEST_INSTALL_PACKAGES`) | So ShiftWake can install the update it downloaded, after you confirm. |
+| Network state (`ACCESS_NETWORK_STATE`) | Added by a library (WorkManager, for the daily check). It only reads connection status. |
 | Set alarm in Clock (`com.android.alarm.permission.SET_ALARM`) | Creates and cancels the Clock-app backup alarm. |
 
-There is no internet permission. ShiftWake never uses the network.
+ShiftWake uses the internet only for updates (see below). It never uploads your data. CI fails if the built APK declares any permission that is not listed in `.github/allowed-permissions.txt`.
+
+## Updates
+
+ShiftWake checks the latest GitHub Release of this repository once a day (and when you tap Settings > Check for updates). If a newer version is out it posts a notification; the Update screen shows what's new. "Download & install" fetches `ShiftWake-Alarm-v<version>.apk` over https, checks that it is this app, newer, and signed with the same certificate as the installed copy, and only then hands it to Android's installer. Anything that fails the check is deleted and not installed. The daily check can be switched off in Settings. The first install may ask you to allow ShiftWake to install apps. Version codes follow the version name (1.2.3 becomes 10203).
 
 ## Privacy
 
-Your rota, notes, pay settings and imports stay on your phone. Nothing is uploaded anywhere. Backups are written only to the location you pick in the file chooser. Roster screenshots are read on the device.
+Your rota, notes, pay settings and imports stay on your phone. Nothing is uploaded anywhere: the only network traffic is the update check and download from GitHub, which sends no personal data. Backups are written only to the location you pick in the file chooser. Roster screenshots are read on the device.
 
 ## Manual device test checklist
 
@@ -75,4 +81,4 @@ Requires JDK 17 or newer (CI uses Temurin 21) and the Android SDK (platform 35).
 ./gradlew :app:lintDebug :app:assembleDebug
 ```
 
-CI (`.github/workflows/build.yml`) runs the same on every push and pull request and uploads the debug APK. Pushing a `v*` tag builds the release APK and attaches it to a GitHub Release. The release job needs the repository secrets `SIGNING_KEYSTORE_B64` (base64 of the keystore), `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS` and `SIGNING_KEY_PASSWORD`; a tag build fails if any is missing, and also if the tag does not match `versionName`. CI checks that no APK declares the INTERNET permission. Local builds without the secrets are debug-signed, with a Gradle warning.
+CI (`.github/workflows/build.yml`) runs the same on every push and pull request and uploads the debug APK. Pushing a `v*` tag builds the release APK and attaches it to a GitHub Release. The release job needs the repository secrets `SIGNING_KEYSTORE_B64` (base64 of the keystore), `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS` and `SIGNING_KEY_PASSWORD`; a tag build fails if any is missing, and also if the tag does not match `versionName`. CI checks the APK's permissions against `.github/allowed-permissions.txt`. Local builds without the secrets are debug-signed, with a Gradle warning.

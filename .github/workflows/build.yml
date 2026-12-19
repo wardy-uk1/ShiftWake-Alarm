@@ -34,13 +34,14 @@ jobs:
       - name: Lint and assemble debug
         run: ./gradlew :app:lintDebug :app:assembleDebug
 
-      - name: Guard against INTERNET permission (debug)
+      - name: Check permissions against the allow-list (debug)
         run: |
           AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2"
-          PERMS="$("$AAPT2" dump permissions app/build/outputs/apk/debug/app-debug.apk)"
-          echo "$PERMS"
-          if echo "$PERMS" | grep -q 'android.permission.INTERNET'; then
-            echo "::error::The APK declares android.permission.INTERNET. ShiftWake must never have internet access."
+          "$AAPT2" dump permissions app/build/outputs/apk/debug/app-debug.apk | tee /tmp/permissions.txt
+          sed -n "s/^uses-permission: name='\(.*\)'.*/\1/p" /tmp/permissions.txt | sort -u > /tmp/actual.txt
+          grep -v '^#' .github/allowed-permissions.txt | sed '/^[[:space:]]*$/d' | sort -u > /tmp/expected.txt
+          if ! diff -u /tmp/expected.txt /tmp/actual.txt; then
+            echo "::error::The APK's permissions differ from .github/allowed-permissions.txt. Review the change, then update the file."
             exit 1
           fi
 
@@ -113,13 +114,14 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease
 
-      - name: Guard against INTERNET permission (release)
+      - name: Check permissions against the allow-list (release)
         run: |
           AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2"
-          PERMS="$("$AAPT2" dump permissions app/build/outputs/apk/release/app-release.apk)"
-          echo "$PERMS"
-          if echo "$PERMS" | grep -q 'android.permission.INTERNET'; then
-            echo "::error::The APK declares android.permission.INTERNET. ShiftWake must never have internet access."
+          "$AAPT2" dump permissions app/build/outputs/apk/release/app-release.apk | tee /tmp/permissions.txt
+          sed -n "s/^uses-permission: name='\(.*\)'.*/\1/p" /tmp/permissions.txt | sort -u > /tmp/actual.txt
+          grep -v '^#' .github/allowed-permissions.txt | sed '/^[[:space:]]*$/d' | sort -u > /tmp/expected.txt
+          if ! diff -u /tmp/expected.txt /tmp/actual.txt; then
+            echo "::error::The APK's permissions differ from .github/allowed-permissions.txt. Review the change, then update the file."
             exit 1
           fi
 

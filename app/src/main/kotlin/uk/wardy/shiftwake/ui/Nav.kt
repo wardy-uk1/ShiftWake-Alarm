@@ -58,6 +58,21 @@ import uk.wardy.shiftwake.ui.stats.StatsScreen
 import uk.wardy.shiftwake.ui.stats.StatsViewModel
 import uk.wardy.shiftwake.ui.permissions.PermissionsScreen
 import uk.wardy.shiftwake.ui.permissions.rememberPermissionStatus
+import uk.wardy.shiftwake.ui.settings.CheckStatus
+import uk.wardy.shiftwake.ui.settings.UpdateSettingsSection
+import uk.wardy.shiftwake.update.UpdateScreen
+import uk.wardy.shiftwake.update.UpdateViewModel
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import uk.wardy.shiftwake.BuildConfig
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 object Routes {
     const val ONBOARDING = "onboarding"
@@ -67,16 +82,30 @@ object Routes {
     const val PAY = "pay"
     const val STATS = "stats"
     const val SETTINGS = "settings"
+    const val UPDATE = "update"
     const val SETTINGS_SHIFT_TYPES = "settings/shiftTypes"
     const val SETTINGS_CYCLE = "settings/cycle"
     const val SETTINGS_HOLIDAYS = "settings/holidays"
 }
 
 @Composable
-fun ShiftWakeNavHost(graph: AppGraph, modifier: Modifier = Modifier, nav: NavHostController = rememberNavController()) {
+fun ShiftWakeNavHost(
+    graph: AppGraph,
+    modifier: Modifier = Modifier,
+    nav: NavHostController = rememberNavController(),
+    /** Set when the "update available" notification was tapped; [onOpenUpdateHandled] is called once it has been acted on. */
+    openUpdate: Boolean = false,
+    onOpenUpdateHandled: () -> Unit = {},
+) {
     val vm: OnboardingViewModel = viewModel(factory = OnboardingViewModel.factory(graph))
     val start = remember { if (graph.settings.getBoolean(PREF_ONBOARDED, false)) Routes.CALENDAR else Routes.ONBOARDING }
     val back: () -> Unit = { nav.popBackStack() }
+    LaunchedEffect(openUpdate) {
+        if (openUpdate) {
+            if (graph.settings.getBoolean(PREF_ONBOARDED, false)) nav.navigate(Routes.UPDATE) { launchSingleTop = true }
+            onOpenUpdateHandled()
+        }
+    }
 
     NavHost(nav, startDestination = start, modifier = modifier) {
         composable(Routes.ONBOARDING) {
@@ -132,10 +161,34 @@ fun ShiftWakeNavHost(graph: AppGraph, modifier: Modifier = Modifier, nav: NavHos
                     Button(onClick = { nav.navigate(Routes.STATS) }, modifier = Modifier.fillMaxWidth()) { Text("Stats") }
                     Button(onClick = { nav.navigate(Routes.SETTINGS_HOLIDAYS) }, modifier = Modifier.fillMaxWidth()) { Text("Holidays") }
                     Button(onClick = { nav.navigate(Routes.PERMISSIONS) }, modifier = Modifier.fillMaxWidth()) { Text("Permissions") }
+                    UpdatesSettings(graph, nav)
                     BackupSection(backupVm, snackbar)
                 }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
             }
+        }
+        composable(Routes.UPDATE) {
+            val context = LocalContext.current
+            val updateVm: UpdateViewModel = viewModel(factory = UpdateViewModel.factory(graph, context))
+            LaunchedEffect(updateVm) { updateVm.load() }
+            val owner = LocalLifecycleOwner.current
+            DisposableEffect(owner, updateVm) {
+                val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) updateVm.onResumed() }
+                owner.lifecycle.addObserver(observer)
+                onDispose { owner.lifecycle.removeObserver(observer) }
+            }
+            val state by updateVm.ui.collectAsState()
+            UpdateScreen(
+                state,
+                onInstall = { updateVm.install() },
+                onNotNow = { updateVm.notNow(); back() },
+                onOpenInstallSettings = {
+                    context.startActivity(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
+                    )
+                },
+                onBack = back,
+            )
         }
         composable(Routes.SETTINGS_HOLIDAYS) {
             val holidaysVm: HolidaysViewModel = viewModel(factory = HolidaysViewModel.factory(graph))
@@ -158,4 +211,30 @@ fun ShiftWakeNavHost(graph: AppGraph, modifier: Modifier = Modifier, nav: NavHos
             })
         }
     }
+}
+
+private val LAST_CHECKED_FORMAT = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.UK)
+
+/** The Updates section of Settings; a check that finds a newer version opens the Update screen. */
+@Composable
+private fun UpdatesSettings(graph: AppGraph, nav: NavHostController) {
+    val updateVm: UpdateViewModel = viewModel(factory = UpdateViewModel.factory(graph, LocalContext.current))
+    val status by updateVm.checkStatus.collectAsState()
+    LaunchedEffect(status) {
+        if (status == CheckStatus.FOUND) {
+            updateVm.statusHandled()
+            nav.navigate(Routes.UPDATE)
+        }
+    }
+    val autoCheck by graph.updateStore.autoCheckFlow.collectAsState(graph.updateStore.autoCheck)
+    val lastCheck by graph.updateStore.lastCheckFlow.collectAsState(graph.updateStore.lastCheckMs)
+    val lastChecked = lastCheck.takeIf { it > 0 }?.let { LAST_CHECKED_FORMAT.format(Instant.ofEpochMilli(it).atZone(graph.zone)) }
+    UpdateSettingsSection(
+        version = BuildConfig.VERSION_NAME,
+        lastChecked = lastChecked,
+        autoCheck = autoCheck,
+        status = status,
+        onCheck = { updateVm.checkNow() },
+        onAutoChange = { graph.setUpdateAutoCheck(it) },
+    )
 }

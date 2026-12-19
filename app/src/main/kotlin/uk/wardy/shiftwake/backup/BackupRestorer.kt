@@ -23,6 +23,7 @@ import uk.wardy.shiftwake.ui.pay.PREF_PAY_HOURLY_PENCE
 import uk.wardy.shiftwake.ui.pay.PREF_PAY_OVERTIME_MODE
 import uk.wardy.shiftwake.ui.pay.PREF_PAY_OVERTIME_MULTIPLIER
 import uk.wardy.shiftwake.ui.pay.PREF_PAY_OVERTIME_PENCE
+import uk.wardy.shiftwake.update.PREF_UPDATE_AUTO_CHECK
 import java.time.LocalDate
 
 /**
@@ -126,6 +127,7 @@ class BackupRestorer(
             put(PREF_PAY_OVERTIME_MULTIPLIER, s.payOvertimeMultiplier)
             put(PREF_PAY_OVERTIME_PENCE, s.payOvertimePence)
             put(PREF_ONBOARDED, s.onboarded)
+            put(PREF_UPDATE_AUTO_CHECK, s.updateAutoCheck)
         }.commit()
         s.clockBackupEnabled?.let {
             clockBackup.enabled = it

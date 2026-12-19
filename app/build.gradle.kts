@@ -22,8 +22,9 @@ android {
         applicationId = "uk.wardy.shiftwake"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
         versionName = "1.0.0"
+        // 1.2.3 -> 10203, so the code always rises with the version. CI checks the tag against versionName.
+        versionCode = versionName!!.split('.').map { it.toInt() }.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
     }
 
     // Release signing comes from the environment (CI secrets). CI fails tag builds without it.
@@ -70,6 +71,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -98,6 +100,7 @@ dependencies {
     // Bundled on-device model (no Play services download, no network).
     implementation(libs.mlkit.text.recognition)
     implementation(libs.pdfbox.android)
+    implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
 
@@ -107,6 +110,7 @@ dependencies {
     debugImplementation(platform(libs.androidx.compose.bom))
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.work.testing)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.kotlinx.coroutines.test)
 }

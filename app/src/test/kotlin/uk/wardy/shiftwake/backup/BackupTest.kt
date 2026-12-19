@@ -189,6 +189,27 @@ class BackupTest {
     }
 
     @Test
+    fun backupKeepsOnlyTheUpdateAutoCheckSetting() = runBlocking {
+        graph.settings.edit().clear()
+            .putBoolean(uk.wardy.shiftwake.update.PREF_UPDATE_AUTO_CHECK, false)
+            .putLong(uk.wardy.shiftwake.update.PREF_UPDATE_LAST_CHECK, 12345L)
+            .putString(uk.wardy.shiftwake.update.PREF_UPDATE_DISMISSED, "1.5.0")
+            .putString(uk.wardy.shiftwake.update.PREF_UPDATE_LAST_SEEN, "1.5.0")
+            .commit()
+        val bytes = export()
+        val settings = org.json.JSONObject(unzip(bytes).getValue("backup.json").toString(Charsets.UTF_8))
+            .getJSONObject("data").getJSONObject("settings")
+        assertEquals(false, settings.getBoolean("update_auto_check"))
+        assertEquals(setOf("update_auto_check", "clock_backup_enabled"), settings.keys().asSequence().toSet())
+
+        graph.settings.edit().clear().commit()
+        restorer().restore(read(bytes))
+        assertEquals(false, graph.updateStore.autoCheck)
+        assertEquals(0L, graph.updateStore.lastCheckMs)
+        assertEquals(null, graph.updateStore.dismissedVersion)
+    }
+
+    @Test
     fun exportFileNameIsDated() {
         assertEquals("ShiftWake-backup-2026-12-19.swbackup", writer().suggestedName(zone))
     }
